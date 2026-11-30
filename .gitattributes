@@ -1,0 +1,2 @@
+# Keep the original pygame files byte-for-byte (they use CRLF line endings).
+legacy/pygame/** -text

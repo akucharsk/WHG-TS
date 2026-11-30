@@ -1,0 +1,66 @@
+# WHG-TS · Tight Spot
+
+A precision dodge game for the browser: steer a square through storms of orbs, grab every coin, then make it to the portal.
+
+**Play it:** https://whg-ts.stream-board-worker.workers.dev
+
+This is a TypeScript rewrite of [WHG](https://github.com/akucharsk/WHG), a five-level pygame prototype. The original Python code lives untouched in [`legacy/pygame/`](legacy/pygame) and the full original commit history is kept in this repo.
+
+## What's new compared to the pygame version
+
+- **Runs in any browser.** Canvas rendering scaled to the window with crisp HiDPI output. Works with a keyboard, a gamepad, or a touch screen (drag anywhere to steer).
+- **12 levels.** The 5 original levels are ported formula by formula from `levels.py`; 7 new ones use new mechanics: orbs riding loops around pillars, corridors with side pockets, counter-rotating rings, meshed gears, city-grid traffic and a spiral finale.
+- **Every level is proven beatable.** A brute-force solver in the test suite simulates every reachable position frame by frame and checks there's a death-free route through all coins to the finish. New levels must pass with every orb 2 px bigger than it really is, so there's always some slack.
+- **Steady physics.** The simulation runs at a fixed 60 Hz like the original `clock.tick(60)` and is interpolated for rendering, so it plays the same on 60, 120 or 144 Hz displays.
+- **Fairer collisions.** Orbs use round hitboxes instead of squares. The player slides flush against walls, and floors are any union of rectangles, so the player is no longer required to fit inside a single one.
+- **Checkpoints bank coins.** Coins you're carrying are lost when you die, but the ones you've brought to a checkpoint stay collected. The portal shows how many coins are still missing.
+- **Progress & settings** (unlocked levels, best deaths and times per level, sound, timer, screen shake) are saved in `localStorage`. Nothing leaves your browser.
+- **Themes.** The default *Classic* theme keeps the prototype's palette: red player, blue orbs, yellow coins and its green checkpoints. *Neon* and *Ember* are alternatives (title screen → Theme).
+- **Juice.** Particles, screen shake, checkpoint ripples, and sound effects generated with WebAudio, so the game ships no audio files.
+- **The cheat console is still here.** Press <kbd>Left Ctrl</kbd> (or <kbd>`</kbd>) and use the original commands. Runs where you cheated don't count toward best scores.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| Arrows / WASD / gamepad / touch drag | Move |
+| <kbd>Esc</kbd> / <kbd>P</kbd> | Pause |
+| <kbd>R</kbd> | Restart level |
+| <kbd>M</kbd> | Sound on / off |
+| <kbd>Space</kbd> | Speed the orbs up (the original's hidden hard mode) |
+| <kbd>Left Ctrl</kbd> / <kbd>`</kbd> | Cheat console |
+
+Cheat commands: `gamerule.god=True`, `gamerule.god=False`, `gameplay.coins.collect=all`, `gameplay.enemies.neutralise=all`, `gameplay.level.switch=<n>`, `gameplay.progress.deaths.remove=all`, `cheats.disable`, plus new `gameplay.levels.unlock=all` and `help`.
+
+## Development
+
+```bash
+npm install
+npm run dev        # http://localhost:5173 — add ?level=N to jump straight into a level
+npm test           # unit tests + the solvability check for every level
+npm run build      # typecheck + production build into dist/
+npm run deploy     # build and publish to Cloudflare Workers (static assets)
+```
+
+### Project layout
+
+```
+src/
+  engine/     geometry, input (keys / touch / gamepad), WebAudio sfx, localStorage
+  game/       constants, World simulation, enemies, renderer, cheat console
+  levels/     classic.ts (ported pygame levels), fresh.ts (new levels), map.ts (tile-map parser)
+  sim/        solver.ts — brute-force death-free route search used by the tests
+  ui/         menu screens
+legacy/pygame/  the original game, unchanged
+```
+
+### Adding a level
+
+New levels are drawn as 20 × 15 tile maps (48 px tiles) in `src/levels/fresh.ts`:
+
+```
+' ' wall   '.' floor   'S' spawn   'C' checkpoint   'F' finish   'o' coin
+'>' '<' '^' 'v' bouncing orb moving that way   'x' static orb
+```
+
+Orbs that move along a path or orbit a point are added in code (see `carousel`, `ring` and `spoke` helpers). Run `npm test` and the solver will tell you whether the level is still beatable.

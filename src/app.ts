@@ -1,0 +1,533 @@
+import { Sfx } from './engine/audio';
+import { InputState } from './engine/input';
+import { loadSave, writeSave, type SaveData, type Settings } from './engine/storage';
+import { CHEAT_HELP, parseCheat } from './game/cheats';
+import { HEIGHT, MAX_SPEED_MUL, SPEED_UP, STEP_MS, WIDTH } from './game/constants';
+import { Renderer } from './game/renderer';
+import { THEMES, themeById } from './game/themes';
+import { World } from './game/world';
+import { LEVELS } from './levels';
+import {
+  completeScreen,
+  formatTime,
+  howToScreen,
+  levelsScreen,
+  pauseScreen,
+  titleScreen,
+  themeButton,
+  victoryScreen,
+  type Result,
+} from './ui/screens';
+
+type ToggleKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+
+type State = 'title' | 'levels' | 'howto' | 'playing' | 'paused' | 'complete' | 'victory';
+
+const $ = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`#${id} missing`);
+  return el as T;
+};
+
+const SOUND_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+const SOUND_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+
+export class App {
+  private readonly el = {
+    hud: $('hud'),
+    num: $('hud-num'),
+    name: $('hud-name'),
+    deaths: $('hud-deaths'),
+    coins: $('hud-coins'),
+    coinsWrap: $('hud-coins-wrap'),
+    time: $('hud-time'),
+    timeWrap: $('hud-time-wrap'),
+    flags: $('hud-flags'),
+    mute: $<HTMLButtonElement>('btn-mute'),
+    pause: $<HTMLButtonElement>('btn-pause'),
+    stage: $('stage'),
+    frame: $('frame'),
+    canvas: $<HTMLCanvasElement>('game'),
+    screen: $('screen'),
+    console: $<HTMLFormElement>('console'),
+    consoleInput: $<HTMLInputElement>('console-input'),
+    consoleOut: $<HTMLOutputElement>('console-out'),
+    stick: $('stick'),
+  };
+
+  private readonly renderer = new Renderer(this.el.canvas);
+  private readonly input = new InputState(this.el.frame, this.el.stick);
+  private readonly sfx = new Sfx();
+  private save: SaveData = loadSave();
+
+  private state: State = 'title';
+  private world = new World(LEVELS[0]!);
+  private levelIndex = 0;
+  private god = false;
+  private cheated = false;
+  private consoleOpen = false;
+  private completeIn = 0;
+  private ctrlAlone = false;
+  private startHeld = false;
+
+  private last = 0;
+  private acc = 0;
+  private clock = 0;
+  private hudKey = '';
+
+  start(): void {
+    this.applySettings();
+    this.wire();
+    new ResizeObserver(() => this.layout()).observe(this.el.stage);
+    this.layout();
+    // `?level=N` deep-links into an unlocked level (any level on the dev server).
+    const wanted = Number(new URLSearchParams(location.search).get('level')) - 1;
+    if (wanted >= 0 && wanted < LEVELS.length && (import.meta.env.DEV || wanted <= this.save.unlocked)) this.startLevel(wanted);
+    else this.show('title');
+    requestAnimationFrame(this.frame);
+  }
+
+  // --- loop --------------------------------------------------------------------
+
+  private readonly frame = (now: number): void => {
+    const dt = this.last ? Math.min(250, now - this.last) : 0;
+    this.last = now;
+    this.acc += dt;
+    this.clock += dt / 1000;
+    while (this.acc >= STEP_MS) {
+      this.tick();
+      this.acc -= STEP_MS;
+    }
+    const moving = this.isAttract() || (this.state === 'playing' && !this.consoleOpen);
+    this.renderer.render(this.world, moving ? this.acc / STEP_MS : 1, {
+      showPlayer: !this.isAttract(),
+      time: this.clock,
+    });
+    this.updateHud();
+    requestAnimationFrame(this.frame);
+  };
+
+  private tick(): void {
+    this.renderer.tickEffects();
+    this.pollGamepadStart();
+    if (this.isAttract()) {
+      this.world.stepEnemies();
+      return;
+    }
+    if (this.state !== 'playing' || this.consoleOpen) return;
+    this.world.step(this.input.direction());
+    this.handleEvents();
+    if (this.completeIn > 0 && --this.completeIn === 0) this.complete();
+  }
+
+  private isAttract(): boolean {
+    return this.state === 'title' || this.state === 'levels' || this.state === 'howto';
+  }
+
+  private handleEvents(): void {
+    for (const ev of this.world.events.splice(0)) {
+      switch (ev.type) {
+        case 'death':
+          this.renderer.burst(ev.x, ev.y, `rgb(${this.renderer.colors.player})`, 30, 4.5);
+          this.renderer.kick(9);
+          this.sfx.play('death');
+          this.save.totalDeaths++;
+          writeSave(this.save);
+          break;
+        case 'coin':
+          this.renderer.burst(ev.x, ev.y, `rgb(${this.renderer.colors.coin})`, 12, 2.5);
+          this.sfx.play('coin');
+          break;
+        case 'checkpoint': {
+          const zone = this.world.level.checkpoints[ev.index]!;
+          this.renderer.ripple(zone, `rgba(${this.renderer.colors.safe}, ALPHA)`);
+          this.sfx.play(ev.banked > 0 ? 'bank' : 'checkpoint');
+          break;
+        }
+        case 'finish': {
+          const p = this.world.player;
+          this.renderer.burst(p.x + 17, p.y + 17, `rgb(${this.renderer.colors.portal})`, 40, 5);
+          this.renderer.ripple(this.world.level.finish, `rgba(${this.renderer.colors.portal}, ALPHA)`);
+          this.renderer.flashScreen();
+          this.sfx.play('finish');
+          this.completeIn = 40;
+          break;
+        }
+        case 'respawn':
+          break;
+      }
+    }
+  }
+
+  // --- level flow ----------------------------------------------------------------
+
+  private startLevel(index: number): void {
+    this.levelIndex = index;
+    this.world = new World(LEVELS[index]!);
+    this.world.god = this.god;
+    this.cheated = this.god;
+    this.completeIn = 0;
+    this.renderer.clearEffects();
+    this.input.clear();
+    this.show('playing');
+  }
+
+  private complete(): void {
+    const level = LEVELS[this.levelIndex]!;
+    const timeMs = Math.round(this.world.frame * STEP_MS);
+    const deaths = this.world.deaths;
+    const prev = this.save.levels[level.id];
+    let bestDeaths = false;
+    let bestTime = false;
+    if (!this.cheated) {
+      bestDeaths = !prev || deaths < prev.bestDeaths;
+      bestTime = !prev || timeMs < prev.bestTimeMs;
+      this.save.levels[level.id] = {
+        bestDeaths: Math.min(deaths, prev?.bestDeaths ?? Infinity),
+        bestTimeMs: Math.min(timeMs, prev?.bestTimeMs ?? Infinity),
+        clears: (prev?.clears ?? 0) + 1,
+      };
+    }
+    this.save.unlocked = Math.max(this.save.unlocked, Math.min(this.levelIndex + 1, LEVELS.length - 1));
+    writeSave(this.save);
+
+    const isLast = this.levelIndex === LEVELS.length - 1;
+    const result: Result = {
+      index: this.levelIndex,
+      level,
+      next: LEVELS[this.levelIndex + 1],
+      deaths,
+      timeMs,
+      bestDeaths: bestDeaths && !!prev,
+      bestTime: bestTime && !!prev,
+      cheated: this.cheated,
+    };
+    if (isLast) this.show('victory');
+    else this.show('complete', completeScreen(result));
+  }
+
+  private show(state: State, html?: string): void {
+    this.state = state;
+    if (state !== 'playing') this.closeConsole();
+    const inLevel = state === 'playing' || state === 'paused' || state === 'complete' || state === 'victory';
+    this.el.hud.hidden = !inLevel;
+    this.input.touchEnabled = state === 'playing';
+    if (this.isAttract() && (this.world.level !== LEVELS[0] || this.world.frame > 0)) {
+      // Menus play the first level's orbs in the background.
+      this.world = new World(LEVELS[0]!);
+      this.renderer.clearEffects();
+    }
+    const screen =
+      html ??
+      {
+        title: () => titleScreen(this.save, LEVELS),
+        levels: () => levelsScreen(this.save, LEVELS),
+        howto: () => howToScreen(),
+        paused: () => pauseScreen(LEVELS[this.levelIndex]!, this.levelIndex),
+        victory: () => victoryScreen(this.save, LEVELS),
+        playing: () => '',
+        complete: () => '',
+      }[state]();
+    this.el.screen.innerHTML = screen;
+    const focus = this.el.screen.querySelector<HTMLElement>('[autofocus]') ?? this.el.screen.querySelector<HTMLElement>('button:not(:disabled)');
+    focus?.focus({ preventScroll: true });
+    this.hudKey = '';
+  }
+
+  private pause(): void {
+    if (this.state !== 'playing' || this.world.finished) return;
+    this.input.clear();
+    this.show('paused');
+  }
+
+  private resume(): void {
+    if (this.state !== 'paused') return;
+    this.show('playing');
+  }
+
+  // --- cheat console ---------------------------------------------------------------
+
+  private openConsole(): void {
+    if (this.state !== 'playing' || this.world.finished) return;
+    this.consoleOpen = true;
+    this.input.clear();
+    this.el.console.hidden = false;
+    this.el.consoleInput.value = '';
+    this.el.consoleOut.textContent = '';
+    this.el.consoleInput.focus();
+  }
+
+  private closeConsole(): void {
+    if (!this.consoleOpen) return;
+    this.consoleOpen = false;
+    this.el.console.hidden = true;
+    this.el.consoleInput.blur();
+    this.input.clear();
+  }
+
+  private runCheat(text: string): void {
+    const cheat = parseCheat(text, LEVELS.length);
+    const say = (msg: string): void => {
+      this.el.consoleOut.textContent = msg;
+    };
+    this.el.consoleInput.value = '';
+    switch (cheat.kind) {
+      case 'error':
+        say(cheat.message);
+        return;
+      case 'help':
+        say(CHEAT_HELP.join('\n'));
+        return;
+      case 'god':
+        this.god = cheat.on;
+        this.world.god = cheat.on;
+        if (cheat.on) this.cheated = true;
+        say(cheat.on ? 'God mode on.' : 'God mode off.');
+        break;
+      case 'disable':
+        this.god = false;
+        this.world.god = false;
+        say('Cheats disabled. This run still counts as cheated.');
+        break;
+      case 'coins':
+        this.world.collectAllCoins();
+        this.cheated = true;
+        say('All coins collected.');
+        break;
+      case 'enemies':
+        this.world.neutraliseEnemies();
+        this.cheated = true;
+        say('All enemies neutralised.');
+        break;
+      case 'level':
+        this.sfx.play('cheat');
+        this.save.unlocked = Math.max(this.save.unlocked, cheat.n - 1);
+        writeSave(this.save);
+        this.startLevel(cheat.n - 1);
+        return;
+      case 'clearDeaths':
+        this.world.deaths = 0;
+        this.save.totalDeaths = 0;
+        writeSave(this.save);
+        say('Deaths cleared.');
+        break;
+      case 'unlock':
+        this.save.unlocked = LEVELS.length - 1;
+        writeSave(this.save);
+        say('Every level unlocked.');
+        break;
+    }
+    this.sfx.play('cheat');
+  }
+
+  // --- input wiring ----------------------------------------------------------------
+
+  private wire(): void {
+    window.addEventListener('keydown', (e) => this.onKeyDown(e));
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ControlLeft' && this.ctrlAlone) {
+        if (this.consoleOpen) this.closeConsole();
+        else this.openConsole();
+      }
+      this.ctrlAlone = false;
+    });
+    window.addEventListener('pointerdown', () => this.sfx.unlock(), { capture: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.pause();
+    });
+
+    this.el.console.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (this.el.consoleInput.value.trim()) this.runCheat(this.el.consoleInput.value);
+    });
+
+    this.el.pause.addEventListener('click', () => (this.state === 'paused' ? this.resume() : this.pause()));
+    this.el.mute.addEventListener('click', () => this.setSetting('sound', !this.save.settings.sound));
+
+    this.el.screen.addEventListener('click', (e) => {
+      const target = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+      if (!target || (target as HTMLButtonElement).disabled) return;
+      this.sfx.unlock();
+      this.sfx.play('click');
+      this.onAction(target.dataset.action!, target);
+    });
+
+    // Arrow keys move focus between menu buttons.
+    this.el.screen.addEventListener('keydown', (e) => {
+      const dir = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (!dir) return;
+      const buttons = [...this.el.screen.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      const next = buttons[(at + dir + buttons.length) % buttons.length];
+      if (next) {
+        e.preventDefault();
+        next.focus();
+      }
+    });
+  }
+
+  private onAction(action: string, target: HTMLElement): void {
+    switch (action) {
+      case 'play':
+        this.startLevel(Math.min(this.save.unlocked, LEVELS.length - 1));
+        break;
+      case 'levels':
+        this.show('levels');
+        break;
+      case 'howto':
+        this.show('howto');
+        break;
+      case 'title':
+        this.show('title');
+        break;
+      case 'start':
+        this.startLevel(Number(target.dataset.level));
+        break;
+      case 'resume':
+        this.resume();
+        break;
+      case 'restart':
+        this.startLevel(this.levelIndex);
+        break;
+      case 'next':
+        this.startLevel(Math.min(this.levelIndex + 1, LEVELS.length - 1));
+        break;
+      case 'theme': {
+        const at = THEMES.findIndex((t) => t.id === this.save.settings.theme);
+        this.save.settings.theme = THEMES[(at + 1) % THEMES.length]!.id;
+        writeSave(this.save);
+        this.applySettings();
+        target.outerHTML = themeButton(this.save.settings.theme);
+        this.el.screen.querySelector<HTMLElement>('[data-action="theme"]')?.focus();
+        break;
+      }
+      case 'toggle': {
+        const key = target.dataset.key as ToggleKey;
+        this.setSetting(key, !this.save.settings[key]);
+        target.setAttribute('aria-pressed', String(this.save.settings[key]));
+        break;
+      }
+    }
+  }
+
+  private onKeyDown(e: KeyboardEvent): void {
+    this.sfx.unlock();
+    if (e.code === 'ControlLeft') {
+      this.ctrlAlone = !e.repeat || this.ctrlAlone;
+      return;
+    }
+    this.ctrlAlone = false;
+
+    if (this.consoleOpen) {
+      if (e.code === 'Escape' || e.code === 'Backquote') {
+        e.preventDefault();
+        this.closeConsole();
+      }
+      return;
+    }
+
+    const playing = this.state === 'playing';
+    if (playing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+
+    switch (e.code) {
+      case 'Backquote':
+        if (playing) {
+          e.preventDefault();
+          this.openConsole();
+        }
+        break;
+      case 'Escape':
+      case 'KeyP':
+        if (playing) this.pause();
+        else if (this.state === 'paused') this.resume();
+        else if (e.code === 'Escape' && (this.state === 'levels' || this.state === 'howto')) this.show('title');
+        break;
+      case 'KeyR':
+        if (playing || this.state === 'paused' || this.state === 'complete') this.startLevel(this.levelIndex);
+        break;
+      case 'KeyM':
+        this.setSetting('sound', !this.save.settings.sound);
+        break;
+      case 'Space':
+        if (playing && !this.world.finished && this.world.speedMul < MAX_SPEED_MUL) {
+          this.world.speedMul = Math.min(MAX_SPEED_MUL, this.world.speedMul * SPEED_UP);
+          this.sfx.play('speed');
+        }
+        break;
+    }
+  }
+
+  private pollGamepadStart(): void {
+    if (typeof navigator.getGamepads !== 'function') return;
+    const pressed = navigator.getGamepads().some((p) => p?.buttons[9]?.pressed);
+    if (pressed && !this.startHeld) {
+      if (this.state === 'playing') this.pause();
+      else if (this.state === 'paused') this.resume();
+    }
+    this.startHeld = pressed;
+  }
+
+  // --- settings, layout, HUD ---------------------------------------------------------
+
+  private setSetting(key: ToggleKey, value: boolean): void {
+    this.save.settings[key] = value;
+    writeSave(this.save);
+    this.applySettings();
+    this.el.screen.querySelector(`[data-key="${key}"]`)?.setAttribute('aria-pressed', String(value));
+  }
+
+  private applySettings(): void {
+    const s = this.save.settings;
+    this.sfx.enabled = s.sound;
+    this.renderer.shakeEnabled = s.shake;
+    this.el.mute.innerHTML = s.sound ? SOUND_ON : SOUND_OFF;
+    this.el.mute.setAttribute('aria-pressed', String(!s.sound));
+    this.el.timeWrap.hidden = !s.timer;
+    const theme = themeById(s.theme);
+    this.renderer.setTheme(theme);
+    const root = document.documentElement.style;
+    root.setProperty('--player', `rgb(${theme.player})`);
+    root.setProperty('--enemy', `rgb(${theme.enemy})`);
+    root.setProperty('--coin', `rgb(${theme.coin})`);
+    root.setProperty('--safe', `rgb(${theme.safe})`);
+    root.setProperty('--portal', `rgb(${theme.portal})`);
+    root.setProperty('--accent', theme.accent);
+    root.setProperty('--accent-ink', theme.accentInk);
+  }
+
+  private layout(): void {
+    const box = this.el.stage.getBoundingClientRect();
+    const style = getComputedStyle(this.el.stage);
+    const availW = box.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const availH = box.height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const scale = Math.max(0.1, Math.min(availW / WIDTH, availH / HEIGHT));
+    const w = Math.floor(WIDTH * scale);
+    const h = Math.floor(HEIGHT * scale);
+    this.el.frame.style.width = `${w}px`;
+    this.el.frame.style.height = `${h}px`;
+    this.renderer.resize(w, h);
+  }
+
+  private updateHud(): void {
+    if (this.el.hud.hidden) return;
+    const w = this.world;
+    const got = w.coins.length - w.coinsLeft;
+    const flags: string[] = [];
+    if (w.god) flags.push('<span class="flag flag-cheat">GOD</span>');
+    else if (this.cheated) flags.push('<span class="flag flag-cheat">CHEATS</span>');
+    if (w.speedMul > 1) flags.push(`<span class="flag flag-speed">×${w.speedMul.toFixed(2)}</span>`);
+    const time = formatTime(w.frame * STEP_MS);
+    const key = [this.levelIndex, w.deaths, got, time, flags.join('')].join('|');
+    if (key === this.hudKey) return;
+    this.hudKey = key;
+    const level = LEVELS[this.levelIndex]!;
+    this.el.num.textContent = String(this.levelIndex + 1).padStart(2, '0');
+    this.el.name.textContent = level.name;
+    this.el.deaths.textContent = String(w.deaths);
+    this.el.coinsWrap.hidden = w.coins.length === 0;
+    this.el.coins.textContent = `${got}/${w.coins.length}`;
+    this.el.time.textContent = time;
+    this.el.flags.innerHTML = flags.join('');
+  }
+}

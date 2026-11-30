@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#070912" />
+    <meta name="description" content="Tight Spot — a precision dodge game. Steer a square through storms of orbs, grab every coin, reach the portal. 12 levels, runs in the browser." />
+    <title>Tight Spot</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <header id="hud" class="hud" hidden>
+        <div class="hud-level">
+          <span id="hud-num" class="hud-num">01</span>
+          <span id="hud-name" class="hud-name"></span>
+        </div>
+        <div class="hud-stats">
+          <span class="stat"><span class="stat-label">Deaths</span><b id="hud-deaths">0</b></span>
+          <span class="stat" id="hud-coins-wrap"><span class="stat-label">Coins</span><b id="hud-coins">0/0</b></span>
+          <span class="stat" id="hud-time-wrap"><span class="stat-label">Time</span><b id="hud-time">0:00.0</b></span>
+          <span id="hud-flags" class="flags"></span>
+        </div>
+        <div class="hud-actions">
+          <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound" title="Sound (M)"></button>
+          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause" title="Pause (Esc)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+          </button>
+        </div>
+      </header>
+      <main id="stage" class="stage">
+        <div id="frame" class="frame">
+          <canvas id="game" aria-label="Game playfield"></canvas>
+          <form id="console" class="console" hidden autocomplete="off">
+            <label class="console-row">
+              <span class="console-prompt" aria-hidden="true">&gt;</span>
+              <input id="console-input" type="text" spellcheck="false" autocapitalize="off" aria-label="Cheat code" placeholder="Enter cheat code — try help" />
+            </label>
+            <output id="console-out" class="console-out"></output>
+          </form>
+          <div id="stick" class="stick" hidden><div class="stick-knob"></div></div>
+        </div>
+        <div id="screen" class="screen"></div>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
