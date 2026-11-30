@@ -6,6 +6,7 @@
  *   'S'        spawn zone            'C'  checkpoint zone (each block is one checkpoint)
  *   'F'        finish zone           'o'  coin on floor
  *   '>' '<' '^' 'v'   bouncer starting at the tile centre, moving in that direction
+ *   '7' '9' '1' '3'   diagonal bouncer (numpad directions: 7 = up-left, 9 = up-right, 1 = down-left, 3 = down-right)
  *   'x'        static enemy
  *
  * Safe-zone blocks must be rectangles. Moving enemies with paths or orbits are added in code.
@@ -23,7 +24,16 @@ export const t = (tiles: number): number => tiles * TILE;
 export const at = (col: number, row: number): Point => [t(col + 0.5), t(row + 0.5)];
 
 const WALL = new Set([' ', '#']);
-const DIRS: Record<string, [number, number]> = { '>': [1, 0], '<': [-1, 0], '^': [0, -1], v: [0, 1] };
+const DIRS: Record<string, [number, number]> = {
+  '>': [1, 0],
+  '<': [-1, 0],
+  '^': [0, -1],
+  v: [0, 1],
+  '7': [-1, -1],
+  '9': [1, -1],
+  '1': [-1, 1],
+  '3': [1, 1],
+};
 
 export type MapLevel = Omit<LevelDef, 'bounds' | 'checkpoints' | 'finish' | 'coins' | 'enemies'> & {
   readonly map: readonly string[];

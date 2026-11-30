@@ -26,3 +26,11 @@ export interface LevelDef {
   readonly coins: readonly Point[];
   readonly enemies: readonly EnemyDef[];
 }
+
+/** A group of levels shown together in the level select. */
+export interface Chapter {
+  readonly id: string;
+  readonly name: string;
+  readonly blurb: string;
+  readonly levels: readonly LevelDef[];
+}

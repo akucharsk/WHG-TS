@@ -80,8 +80,10 @@ export class App {
     this.wire();
     new ResizeObserver(() => this.layout()).observe(this.el.stage);
     this.layout();
-    // `?level=N` deep-links into an unlocked level (any level on the dev server).
-    const wanted = Number(new URLSearchParams(location.search).get('level')) - 1;
+    // `?level=N` (or a level id) deep-links into an unlocked level (any level on the dev server).
+    const param = new URLSearchParams(location.search).get('level') ?? '';
+    const byId = LEVELS.findIndex((l) => l.id === param);
+    const wanted = byId >= 0 ? byId : Number(param) - 1;
     if (wanted >= 0 && wanted < LEVELS.length && (import.meta.env.DEV || wanted <= this.save.unlocked)) this.startLevel(wanted);
     else this.show('title');
     requestAnimationFrame(this.frame);

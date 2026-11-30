@@ -2,43 +2,8 @@
  * Levels added in the TypeScript rewrite. Each one is checked by the solver in
  * tests/levels.test.ts: it must be beatable without dying with every orb grown by 2 px.
  */
-import type { EnemyDef, LevelDef, Point } from '../game/types';
-import { at, fromMap } from './map';
-
-const TAU = Math.PI * 2;
-
-/** `count` orbs evenly spaced on a circle, minus the `skip` slots (the gaps you slip through). */
-function ring(cx: number, cy: number, radius: number, count: number, omega: number, skip: number[] = [], phase = 0): EnemyDef[] {
-  const out: EnemyDef[] = [];
-  for (let i = 0; i < count; i++) {
-    if (!skip.includes(i)) out.push({ kind: 'orbit', cx, cy, radius, angle: phase + (TAU * i) / count, omega });
-  }
-  return out;
-}
-
-/** A spoke of orbs at the given radii, all turning together. */
-function spoke(cx: number, cy: number, radii: number[], angle: number, omega: number): EnemyDef[] {
-  return radii.map((radius) => ({ kind: 'orbit', cx, cy, radius, angle, omega }));
-}
-
-/**
- * `count` orbs circulating on the rectangle through tile centres (c0, r0)–(c1, r1).
- * Clockwise means the top edge moves right.
- */
-function carousel(c0: number, r0: number, c1: number, r1: number, count: number, speed: number, clockwise: boolean, phase = 0): EnemyDef[] {
-  const tl = at(c0, r0);
-  const tr = at(c1, r0);
-  const br = at(c1, r1);
-  const bl = at(c0, r1);
-  const points: Point[] = clockwise ? [tl, tr, br, bl] : [tl, bl, br, tr];
-  return Array.from({ length: count }, (_, i) => ({
-    kind: 'path' as const,
-    points,
-    speed,
-    loop: true,
-    phase: (phase + i / count) % 1,
-  }));
-}
+import type { EnemyDef, LevelDef } from '../game/types';
+import { at, carousel, fromMap, ring, spoke, TAU } from './helpers';
 
 const crosswalk = fromMap({
   id: 'new-crosswalk',
