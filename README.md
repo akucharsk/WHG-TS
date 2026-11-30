@@ -42,6 +42,8 @@ npm run build      # typecheck + production build into dist/
 npm run deploy     # build and publish to Cloudflare Pages (whg-ts.pages.dev)
 ```
 
+`npm run deploy` publishes to the `whg-ts` Pages project in the *vibe-projects* Cloudflare account. Log in with `wrangler login` as a member of that account, or set `CLOUDFLARE_API_TOKEN` to a token with **Account → Cloudflare Pages → Edit** on it.
+
 ### Project layout
 
 ```
