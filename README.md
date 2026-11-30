@@ -2,7 +2,7 @@
 
 A precision dodge game for the browser: steer a square through storms of orbs, grab every coin, then make it to the portal.
 
-**Play it:** https://whg-ts.stream-board-worker.workers.dev
+**Play it:** https://whg-ts.pages.dev
 
 This is a TypeScript rewrite of [WHG](https://github.com/akucharsk/WHG), a five-level pygame prototype. The original Python code lives untouched in [`legacy/pygame/`](legacy/pygame) and the full original commit history is kept in this repo.
 
@@ -39,7 +39,7 @@ npm install
 npm run dev        # http://localhost:5173 — add ?level=N to jump straight into a level
 npm test           # unit tests + the solvability check for every level
 npm run build      # typecheck + production build into dist/
-npm run deploy     # build and publish to Cloudflare Workers (static assets)
+npm run deploy     # build and publish to Cloudflare Pages (whg-ts.pages.dev)
 ```
 
 ### Project layout

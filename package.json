@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "solve": "vitest run tests/levels.test.ts",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler pages deploy --project-name whg-ts --branch main"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

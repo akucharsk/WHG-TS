@@ -2,9 +2,6 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "whg-ts",
   "compatibility_date": "2026-11-01",
-  // Static-assets-only Worker: Vite builds the game into ./dist and Cloudflare serves it.
-  "assets": {
-    "directory": "./dist",
-    "not_found_handling": "single-page-application"
-  }
+  // Cloudflare Pages project (whg-ts.pages.dev): Vite builds the game into ./dist and Pages serves it.
+  "pages_build_output_dir": "./dist"
 }
