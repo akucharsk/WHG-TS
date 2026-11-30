@@ -205,6 +205,7 @@ export class App {
       bestDeaths: bestDeaths && !!prev,
       bestTime: bestTime && !!prev,
       cheated: this.cheated,
+      chapterDone: chapterOf(this.levelIndex) !== chapterOf(this.levelIndex + 1) ? chapterOf(this.levelIndex).name : undefined,
     };
     if (isLast) this.show('victory');
     else this.show('complete', completeScreen(result));

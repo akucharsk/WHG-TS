@@ -198,12 +198,14 @@ export interface Result {
   bestDeaths: boolean;
   bestTime: boolean;
   cheated: boolean;
+  /** Set when this was the last level of its chapter. */
+  chapterDone?: string;
 }
 
 export function completeScreen(r: Result): string {
   return `
   <div class="panel">
-    <p class="eyebrow">Level ${pad(r.index + 1)} cleared</p>
+    <p class="eyebrow">Level ${pad(r.index + 1)} cleared${r.chapterDone ? ` · ${esc(r.chapterDone)} complete` : ''}</p>
     <h2>${r.level.name}</h2>
     <div class="stats">
       <div><b>${r.deaths}</b><span>deaths${r.bestDeaths ? ' · <span class="best">best</span>' : ''}</span></div>
