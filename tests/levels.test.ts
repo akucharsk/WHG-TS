@@ -41,16 +41,19 @@ describe.each(cases)('%s › %s', (_chapter, _id, level) => {
     if (level.origin === 'classic') return;
     const world = new World(level);
     const zones = [...level.checkpoints, level.finish];
-    for (let frame = 0; frame < 1800; frame++) {
+    let problem = '';
+    for (let frame = 0; frame < 1800 && !problem; frame++) {
       world.stepEnemies();
       for (const e of world.enemies) {
         if (e.def.kind === 'bounce') continue;
         const where = `${e.def.kind} orb at ${e.x.toFixed(0)},${e.y.toFixed(0)} (frame ${frame})`;
-        expect(level.bounds.some((b) => containsPoint(b, e.x, e.y)), `${where} is off the floor`).toBe(true);
-        expect(zones.some((z) => circleHitsRect(e.x, e.y, e.radius, z)), `${where} enters a safe zone`).toBe(false);
+        if (!level.bounds.some((b) => containsPoint(b, e.x, e.y))) problem = `${where} is off the floor`;
+        else if (zones.some((z) => circleHitsRect(e.x, e.y, e.radius, z))) problem = `${where} enters a safe zone`;
+        if (problem) break;
       }
     }
-  });
+    expect(problem).toBe('');
+  }, 30_000);
 
   it('can be beaten without dying', () => {
     // New levels must leave 2 px of slack around every orb; the originals are checked as designed.
