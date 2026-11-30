@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insideUnion, overlaps, rect } from '../src/engine/geometry';
+import { circleHitsRect, containsPoint, insideUnion, overlaps, rect } from '../src/engine/geometry';
 import { ENEMY_RADIUS, HEIGHT, WIDTH } from '../src/game/constants';
 import { World } from '../src/game/world';
 import { CHAPTERS, LEVELS } from '../src/levels';
@@ -34,6 +34,22 @@ describe.each(cases)('%s › %s', (_chapter, _id, level) => {
 
   it('keeps the floor on screen', () => {
     for (const b of level.bounds) expect(insideUnion(b, [rect(0, 0, WIDTH, HEIGHT)])).toBe(true);
+  });
+
+  it('keeps moving orbs over the floor and out of safe zones', () => {
+    // Bouncers can't enter safe zones by construction; orbits and paths ignore walls, so check them.
+    if (level.origin === 'classic') return;
+    const world = new World(level);
+    const zones = [...level.checkpoints, level.finish];
+    for (let frame = 0; frame < 1800; frame++) {
+      world.stepEnemies();
+      for (const e of world.enemies) {
+        if (e.def.kind === 'bounce') continue;
+        const where = `${e.def.kind} orb at ${e.x.toFixed(0)},${e.y.toFixed(0)} (frame ${frame})`;
+        expect(level.bounds.some((b) => containsPoint(b, e.x, e.y)), `${where} is off the floor`).toBe(true);
+        expect(zones.some((z) => circleHitsRect(e.x, e.y, e.radius, z)), `${where} enters a safe zone`).toBe(false);
+      }
+    }
   });
 
   it('can be beaten without dying', () => {
