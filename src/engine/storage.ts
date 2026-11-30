@@ -1,4 +1,6 @@
 /** Progress lives only in this browser's localStorage — nothing is sent anywhere. */
+import { sanitize, type Theme } from '../game/themes';
+
 export interface LevelRecord {
   bestDeaths: number;
   bestTimeMs: number;
@@ -19,6 +21,7 @@ export interface SaveData {
   totalDeaths: number;
   levels: Record<string, LevelRecord>;
   settings: Settings;
+  customThemes: Theme[];
 }
 
 const KEY = 'whg-ts:save';
@@ -29,6 +32,7 @@ export const defaultSave = (): SaveData => ({
   totalDeaths: 0,
   levels: {},
   settings: { sound: true, timer: true, shake: true, theme: 'classic' },
+  customThemes: [],
 });
 
 export function loadSave(): SaveData {
@@ -43,6 +47,9 @@ export function loadSave(): SaveData {
       version: 1,
       levels: { ...(data.levels ?? {}) },
       settings: { ...base.settings, ...(data.settings ?? {}) },
+      customThemes: (Array.isArray(data.customThemes) ? data.customThemes : [])
+        .map((t) => sanitize(t))
+        .filter((t): t is Theme => t !== null),
     };
   } catch {
     return defaultSave();

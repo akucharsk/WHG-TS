@@ -4,9 +4,9 @@ import { loadSave, writeSave, type SaveData, type Settings } from './engine/stor
 import { CHEAT_HELP, parseCheat } from './game/cheats';
 import { HEIGHT, MAX_SPEED_MUL, SPEED_UP, STEP_MS, WIDTH } from './game/constants';
 import { Renderer } from './game/renderer';
-import { THEMES, themeById } from './game/themes';
+import { duplicate, exportCode, findTheme, importCode, resolve, type ColorField, type Theme } from './game/themes';
 import { World } from './game/world';
-import { LEVELS } from './levels';
+import { CHAPTERS, chapterOf, LEVELS } from './levels';
 import {
   completeScreen,
   formatTime,
@@ -14,14 +14,14 @@ import {
   levelsScreen,
   pauseScreen,
   titleScreen,
-  themeButton,
+  themesScreen,
   victoryScreen,
   type Result,
 } from './ui/screens';
 
 type ToggleKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
-type State = 'title' | 'levels' | 'howto' | 'playing' | 'paused' | 'complete' | 'victory';
+type State = 'title' | 'levels' | 'howto' | 'themes' | 'playing' | 'paused' | 'complete' | 'victory';
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -84,7 +84,9 @@ export class App {
     const param = new URLSearchParams(location.search).get('level') ?? '';
     const byId = LEVELS.findIndex((l) => l.id === param);
     const wanted = byId >= 0 ? byId : Number(param) - 1;
+    const screen = new URLSearchParams(location.search).get('screen');
     if (wanted >= 0 && wanted < LEVELS.length && (import.meta.env.DEV || wanted <= this.save.unlocked)) this.startLevel(wanted);
+    else if (screen === 'levels' || screen === 'themes' || screen === 'howto') this.show(screen);
     else this.show('title');
     requestAnimationFrame(this.frame);
   }
@@ -102,7 +104,7 @@ export class App {
     }
     const moving = this.isAttract() || (this.state === 'playing' && !this.consoleOpen);
     this.renderer.render(this.world, moving ? this.acc / STEP_MS : 1, {
-      showPlayer: !this.isAttract(),
+      showPlayer: !this.isAttract() || this.state === 'themes',
       time: this.clock,
     });
     this.updateHud();
@@ -123,7 +125,7 @@ export class App {
   }
 
   private isAttract(): boolean {
-    return this.state === 'title' || this.state === 'levels' || this.state === 'howto';
+    return this.state === 'title' || this.state === 'levels' || this.state === 'howto' || this.state === 'themes';
   }
 
   private handleEvents(): void {
@@ -214,25 +216,30 @@ export class App {
     const inLevel = state === 'playing' || state === 'paused' || state === 'complete' || state === 'victory';
     this.el.hud.hidden = !inLevel;
     this.input.touchEnabled = state === 'playing';
-    if (this.isAttract() && (this.world.level !== LEVELS[0] || this.world.frame > 0)) {
-      // Menus play the first level's orbs in the background.
-      this.world = new World(LEVELS[0]!);
+    // Menus play a level's orbs in the background; the theme editor uses one with every element in it.
+    const backdrop = state === 'themes' ? (LEVELS.find((l) => l.id === 'classic-4') ?? LEVELS[0]!) : LEVELS[0]!;
+    if (this.isAttract() && (this.world.level !== backdrop || this.world.frame > 0)) {
+      this.world = new World(backdrop);
+      this.world.player.spawnedAt = -60; // skip the spawn pop-in for the static preview player
       this.renderer.clearEffects();
     }
+    this.el.screen.classList.toggle('dock', state === 'themes');
     const screen =
       html ??
       {
         title: () => titleScreen(this.save, LEVELS),
-        levels: () => levelsScreen(this.save, LEVELS),
+        levels: () => levelsScreen(this.save, CHAPTERS),
+        themes: () => themesScreen(this.save),
         howto: () => howToScreen(),
-        paused: () => pauseScreen(LEVELS[this.levelIndex]!, this.levelIndex),
+        paused: () => pauseScreen(LEVELS[this.levelIndex]!, this.levelIndex, chapterOf(this.levelIndex)),
         victory: () => victoryScreen(this.save, LEVELS),
         playing: () => '',
         complete: () => '',
       }[state]();
     this.el.screen.innerHTML = screen;
     const focus = this.el.screen.querySelector<HTMLElement>('[autofocus]') ?? this.el.screen.querySelector<HTMLElement>('button:not(:disabled)');
-    focus?.focus({ preventScroll: true });
+    // Focusing the next level in the (long) level list also scrolls it into view.
+    focus?.focus({ preventScroll: state !== 'levels' });
     this.hudKey = '';
   }
 
@@ -354,10 +361,19 @@ export class App {
       this.onAction(target.dataset.action!, target);
     });
 
-    // Arrow keys move focus between menu buttons.
+    this.el.screen.addEventListener('input', (e) => this.onThemeInput(e));
+    this.el.screen.addEventListener('change', (e) => this.onThemeInput(e));
+    this.el.screen.addEventListener('submit', (e) => {
+      const form = (e.target as HTMLElement).closest<HTMLFormElement>('[data-import]');
+      if (!form) return;
+      e.preventDefault();
+      this.importTheme(form);
+    });
+
+    // Arrow keys move focus between menu buttons (not while typing or picking a colour).
     this.el.screen.addEventListener('keydown', (e) => {
       const dir = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-      if (!dir) return;
+      if (!dir || (e.target as HTMLElement).tagName === 'INPUT') return;
       const buttons = [...this.el.screen.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
       const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const next = buttons[(at + dir + buttons.length) % buttons.length];
@@ -394,13 +410,33 @@ export class App {
       case 'next':
         this.startLevel(Math.min(this.levelIndex + 1, LEVELS.length - 1));
         break;
-      case 'theme': {
-        const at = THEMES.findIndex((t) => t.id === this.save.settings.theme);
-        this.save.settings.theme = THEMES[(at + 1) % THEMES.length]!.id;
-        writeSave(this.save);
-        this.applySettings();
-        target.outerHTML = themeButton(this.save.settings.theme);
-        this.el.screen.querySelector<HTMLElement>('[data-action="theme"]')?.focus();
+      case 'themes':
+        this.show('themes');
+        break;
+      case 'pick-theme':
+        this.setTheme(target.dataset.id!);
+        this.refreshThemes();
+        break;
+      case 'new-theme': {
+        const copy = duplicate(this.activeTheme(), this.save.customThemes);
+        this.save.customThemes.push(copy);
+        this.setTheme(copy.id);
+        this.refreshThemes(`Created “${copy.name}”. Edit its colours below.`);
+        break;
+      }
+      case 'delete-theme': {
+        const doomed = this.activeTheme();
+        if (!doomed.custom) break;
+        this.save.customThemes = this.save.customThemes.filter((t) => t.id !== doomed.id);
+        this.setTheme('classic');
+        this.refreshThemes(`Deleted “${doomed.name}”.`);
+        break;
+      }
+      case 'copy-theme': {
+        const code = exportCode(this.activeTheme());
+        const done = (): void => this.themeMessage('Share code copied to the clipboard.');
+        navigator.clipboard?.writeText(code).then(done, () => this.themeMessage(code));
+        if (!navigator.clipboard) this.themeMessage(code);
         break;
       }
       case 'toggle': {
@@ -428,6 +464,9 @@ export class App {
       return;
     }
 
+    // Typing in a menu field (theme name, share code) must not trigger shortcuts.
+    if ((e.target as HTMLElement | null)?.tagName === 'INPUT' && e.code !== 'Escape') return;
+
     const playing = this.state === 'playing';
     if (playing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
@@ -443,7 +482,7 @@ export class App {
       case 'KeyP':
         if (playing) this.pause();
         else if (this.state === 'paused') this.resume();
-        else if (e.code === 'Escape' && (this.state === 'levels' || this.state === 'howto')) this.show('title');
+        else if (e.code === 'Escape' && (this.state === 'levels' || this.state === 'howto' || this.state === 'themes')) this.show('title');
         break;
       case 'KeyR':
         if (playing || this.state === 'paused' || this.state === 'complete') this.startLevel(this.levelIndex);
@@ -479,6 +518,65 @@ export class App {
     this.el.screen.querySelector(`[data-key="${key}"]`)?.setAttribute('aria-pressed', String(value));
   }
 
+  private activeTheme(): Theme {
+    return findTheme(this.save.settings.theme, this.save.customThemes);
+  }
+
+  private setTheme(id: string): void {
+    this.save.settings.theme = id;
+    writeSave(this.save);
+    this.applySettings();
+  }
+
+  /** Re-render the themes screen, keeping focus on the same control where possible. */
+  private refreshThemes(message = ''): void {
+    if (this.state !== 'themes') return;
+    const focused = document.activeElement as HTMLElement | null;
+    const key = focused?.dataset.id ?? focused?.dataset.action;
+    this.el.screen.innerHTML = themesScreen(this.save, message);
+    const again =
+      (key && this.el.screen.querySelector<HTMLElement>(`[data-id="${CSS.escape(key)}"], [data-action="${CSS.escape(key)}"]`)) ||
+      this.el.screen.querySelector<HTMLElement>('[aria-pressed="true"]');
+    again?.focus({ preventScroll: true });
+  }
+
+  private themeMessage(text: string): void {
+    const out = this.el.screen.querySelector('.theme-msg');
+    if (out) out.textContent = text;
+  }
+
+  /** Live edits from the theme editor's inputs. */
+  private onThemeInput(e: Event): void {
+    const input = e.target as HTMLInputElement;
+    const current = this.activeTheme();
+    if (!current.custom) return;
+    let next: Theme | null = null;
+    if (input.dataset.color) next = { ...current, [input.dataset.color as ColorField]: input.value.toLowerCase() };
+    else if ('themeName' in input.dataset) next = { ...current, name: input.value.slice(0, 24) || 'Untitled' };
+    else if ('themeGlow' in input.dataset) next = { ...current, glow: input.checked };
+    if (!next) return;
+    this.save.customThemes = this.save.customThemes.map((t) => (t.id === next.id ? next : t));
+    this.applySettings();
+    const option = this.el.screen.querySelector(`[data-id="${CSS.escape(next.id)}"]`);
+    const label = option?.querySelector('.theme-name');
+    if (label) label.textContent = next.name;
+    const dots = option?.querySelectorAll<HTMLElement>('.theme-dots i') ?? [];
+    [next.player, next.enemy, next.coin].forEach((c, i) => dots[i] && (dots[i].style.background = c));
+    if (e.type === 'change') writeSave(this.save);
+  }
+
+  private importTheme(form: HTMLFormElement): void {
+    const field = form.elements.namedItem('code') as HTMLInputElement;
+    const theme = importCode(field.value);
+    if (!theme) {
+      this.themeMessage('That doesn’t look like a theme share code.');
+      return;
+    }
+    this.save.customThemes.push(theme);
+    this.setTheme(theme.id);
+    this.refreshThemes(`Imported “${theme.name}”.`);
+  }
+
   private applySettings(): void {
     const s = this.save.settings;
     this.sfx.enabled = s.sound;
@@ -486,7 +584,7 @@ export class App {
     this.el.mute.innerHTML = s.sound ? SOUND_ON : SOUND_OFF;
     this.el.mute.setAttribute('aria-pressed', String(!s.sound));
     this.el.timeWrap.hidden = !s.timer;
-    const theme = themeById(s.theme);
+    const theme = resolve(this.activeTheme());
     this.renderer.setTheme(theme);
     const root = document.documentElement.style;
     root.setProperty('--player', `rgb(${theme.player})`);

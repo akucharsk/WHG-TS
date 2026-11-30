@@ -1,17 +1,8 @@
 import type { Rect } from '../engine/geometry';
 import { COIN_RADIUS, ENEMY_RADIUS, HEIGHT, PLAYER_SIZE, WIDTH } from './constants';
-import { DEFAULT_THEME, type Theme } from './themes';
+import { DEFAULT_THEME, resolve, type Palette } from './themes';
 import type { LevelDef } from './types';
 import type { World } from './world';
-
-/** Theme-independent surfaces; entity colours come from the active Theme. */
-const SURFACE = {
-  void: '#090c18',
-  voidDot: 'rgba(130, 150, 255, 0.07)',
-  floor: '#151a30',
-  floorGrid: 'rgba(170, 185, 255, 0.055)',
-  edge: '#33407c',
-} as const;
 
 interface Particle {
   x: number;
@@ -44,7 +35,7 @@ export class Renderer {
   private ripples: Ripple[] = [];
   private shake = 0;
   private flash = 0;
-  private theme: Theme = DEFAULT_THEME;
+  private theme: Palette = resolve(DEFAULT_THEME);
   shakeEnabled = true;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -53,12 +44,13 @@ export class Renderer {
     this.ctx = ctx;
   }
 
-  get colors(): Theme {
+  get colors(): Palette {
     return this.theme;
   }
 
-  setTheme(theme: Theme): void {
+  setTheme(theme: Palette): void {
     this.theme = theme;
+    this.floorFor = null;
     this.enemySprite = this.makeEnemySprite();
     this.playerSprite = this.makePlayerSprite();
   }
@@ -229,7 +221,7 @@ export class Renderer {
       const bob = Math.sin(time * 2 + i) * 1.5;
       ctx.save();
       ctx.shadowColor = `rgb(${this.theme.coin})`;
-      ctx.shadowBlur = 14 * this.scale;
+      ctx.shadowBlur = this.theme.glow ? 14 * this.scale : 0;
       ctx.fillStyle = `rgb(${this.theme.coin})`;
       this.diamond(c.x, c.y + bob, COIN_RADIUS, Math.max(0.35, Math.abs(spin)));
       ctx.fill();
@@ -299,26 +291,26 @@ export class Renderer {
     const s = this.scale;
     ctx.setTransform(s, 0, 0, s, 0, 0);
 
-    ctx.fillStyle = SURFACE.void;
+    ctx.fillStyle = this.theme.background;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    ctx.fillStyle = SURFACE.voidDot;
+    ctx.fillStyle = this.theme.backgroundDot;
     for (let y = 12; y < HEIGHT; y += 24) for (let x = 12; x < WIDTH; x += 24) ctx.fillRect(x - 1, y - 1, 2, 2);
 
     // Outline the union by painting every rect grown by the border first, then the floor on top.
     ctx.save();
-    ctx.shadowColor = 'rgba(80, 110, 255, 0.45)';
-    ctx.shadowBlur = 18 * s;
-    ctx.fillStyle = SURFACE.edge;
+    ctx.shadowColor = `${this.theme.walls}88`;
+    ctx.shadowBlur = this.theme.glow ? 18 * s : 0;
+    ctx.fillStyle = this.theme.walls;
     for (const b of level.bounds) ctx.fillRect(b.x - 3, b.y - 3, b.w + 6, b.h + 6);
     ctx.restore();
-    ctx.fillStyle = SURFACE.floor;
+    ctx.fillStyle = this.theme.floor;
     for (const b of level.bounds) ctx.fillRect(b.x, b.y, b.w, b.h);
 
     ctx.save();
     ctx.beginPath();
     for (const b of level.bounds) ctx.rect(b.x, b.y, b.w, b.h);
     ctx.clip();
-    ctx.strokeStyle = SURFACE.floorGrid;
+    ctx.strokeStyle = this.theme.floorGrid;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let x = 0; x <= WIDTH; x += 24) {
@@ -345,11 +337,13 @@ export class Renderer {
     const ctx = c.getContext('2d')!;
     ctx.scale(this.scale, this.scale);
     const m = logical / 2;
-    const halo = ctx.createRadialGradient(m, m, r * 0.6, m, m, r + glow);
-    halo.addColorStop(0, `rgba(${this.theme.enemy}, 0.45)`);
-    halo.addColorStop(1, `rgba(${this.theme.enemy}, 0)`);
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, logical, logical);
+    if (this.theme.glow) {
+      const halo = ctx.createRadialGradient(m, m, r * 0.6, m, m, r + glow);
+      halo.addColorStop(0, `rgba(${this.theme.enemy}, 0.45)`);
+      halo.addColorStop(1, `rgba(${this.theme.enemy}, 0)`);
+      ctx.fillStyle = halo;
+      ctx.fillRect(0, 0, logical, logical);
+    }
     ctx.fillStyle = `rgb(${this.theme.enemy})`;
     ctx.beginPath();
     ctx.arc(m, m, r, 0, Math.PI * 2);
@@ -373,7 +367,7 @@ export class Renderer {
     const ctx = c.getContext('2d')!;
     ctx.scale(this.scale, this.scale);
     ctx.shadowColor = `rgb(${this.theme.player})`;
-    ctx.shadowBlur = glow * this.scale;
+    ctx.shadowBlur = this.theme.glow ? glow * this.scale : 0;
     ctx.fillStyle = `rgb(${this.theme.player})`;
     roundRect(ctx, glow, glow, size, size, 6);
     ctx.fill();

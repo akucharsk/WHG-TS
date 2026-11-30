@@ -1,6 +1,6 @@
 import type { SaveData } from '../engine/storage';
-import { themeById } from '../game/themes';
-import type { LevelDef } from '../game/types';
+import { findTheme, PRESETS, THEME_FIELDS, type Theme } from '../game/themes';
+import type { Chapter, LevelDef } from '../game/types';
 
 export const REPO_URL = 'https://github.com/akucharsk/WHG-TS';
 
@@ -16,16 +16,18 @@ export function formatTime(ms: number): string {
 const toggle = (key: string, label: string, on: boolean): string =>
   `<button class="toggle" type="button" data-action="toggle" data-key="${key}" aria-pressed="${on}">${label}</button>`;
 
-export function themeButton(id: string): string {
-  const t = themeById(id);
-  return `<button class="toggle theme-toggle" type="button" data-action="theme" aria-label="Theme: ${t.name}. Click to change.">
-    <span class="theme-dots" aria-hidden="true"><i style="background:rgb(${t.player})"></i><i style="background:rgb(${t.enemy})"></i><i style="background:rgb(${t.coin})"></i></span>Theme · ${t.name}</button>`;
-}
+/** Escapes user-provided text (theme names) before it goes into innerHTML. */
+export const esc = (text: string): string =>
+  text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+const dots = (t: Theme): string =>
+  `<span class="theme-dots" aria-hidden="true"><i style="background:${t.player}"></i><i style="background:${t.enemy}"></i><i style="background:${t.coin}"></i></span>`;
 
 export function titleScreen(save: SaveData, levels: readonly LevelDef[]): string {
   const next = Math.min(save.unlocked, levels.length - 1);
   const started = Object.keys(save.levels).length > 0;
   const classic = levels.filter((l) => l.origin === 'classic').length;
+  const theme = findTheme(save.settings.theme, save.customThemes);
   return `
   <div class="panel">
     <p class="eyebrow">WHG-TS</p>
@@ -42,31 +44,43 @@ export function titleScreen(save: SaveData, levels: readonly LevelDef[]): string
       ${toggle('sound', 'Sound', save.settings.sound)}
       ${toggle('timer', 'Timer', save.settings.timer)}
       ${toggle('shake', 'Screen shake', save.settings.shake)}
-      ${themeButton(save.settings.theme)}
+      <button class="toggle theme-toggle" type="button" data-action="themes">${dots(theme)}Theme · ${esc(theme.name)}</button>
     </div>
     <p class="meta">${levels.length} levels · ${classic} from the original pygame build, ${levels.length - classic} new · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a></p>
   </div>`;
 }
 
-export function levelsScreen(save: SaveData, levels: readonly LevelDef[]): string {
-  const cleared = levels.filter((l) => save.levels[l.id]).length;
-  const cards = levels
-    .map((l, i) => {
-      const rec = save.levels[l.id];
-      const locked = i > save.unlocked;
-      const best = rec
-        ? `☠ ${rec.bestDeaths} · ${formatTime(rec.bestTimeMs)}`
-        : locked
-          ? 'Locked'
-          : 'Not cleared';
+export function levelsScreen(save: SaveData, chapters: readonly Chapter[]): string {
+  const total = chapters.reduce((n, c) => n + c.levels.length, 0);
+  const cleared = chapters.reduce((n, c) => n + c.levels.filter((l) => save.levels[l.id]).length, 0);
+  let index = 0;
+  const sections = chapters
+    .map((chapter, ci) => {
+      const done = chapter.levels.filter((l) => save.levels[l.id]).length;
+      const cards = chapter.levels
+        .map((l) => {
+          const i = index++;
+          const rec = save.levels[l.id];
+          const locked = i > save.unlocked;
+          const best = rec ? `☠ ${rec.bestDeaths} · ${formatTime(rec.bestTimeMs)}` : locked ? 'Locked' : 'Not cleared';
+          return `
+          <button class="level-card${rec ? ' cleared' : ''}" type="button" data-action="start" data-level="${i}" ${locked ? 'disabled' : ''} ${i === save.unlocked ? 'autofocus' : ''}
+            aria-label="Level ${i + 1}, ${esc(l.name)}${locked ? ', locked' : rec ? ', cleared' : ''}">
+            <span class="level-num">${pad(i + 1)}</span>
+            <span class="level-name">${esc(l.name)}</span>
+            <span class="level-best">${best}</span>
+          </button>`;
+        })
+        .join('');
       return `
-      <button class="level-card${rec ? ' cleared' : ''}" type="button" data-action="start" data-level="${i}" ${locked ? 'disabled' : ''}
-        aria-label="Level ${i + 1}, ${l.name}${locked ? ', locked' : rec ? ', cleared' : ''}">
-        <span class="level-tag ${l.origin}">${l.origin === 'classic' ? 'Original' : 'New'}</span>
-        <span class="level-num">${pad(i + 1)}</span>
-        <span class="level-name">${l.name}</span>
-        <span class="level-best">${best}</span>
-      </button>`;
+      <section class="chapter" aria-labelledby="chapter-${ci}">
+        <div class="chapter-head">
+          <h3 id="chapter-${ci}"><span class="chapter-num">${ci + 1}</span>${esc(chapter.name)}</h3>
+          <span class="muted">${done}/${chapter.levels.length}</span>
+        </div>
+        <p class="chapter-blurb">${esc(chapter.blurb)}</p>
+        <div class="level-grid">${cards}</div>
+      </section>`;
     })
     .join('');
   return `
@@ -74,9 +88,64 @@ export function levelsScreen(save: SaveData, levels: readonly LevelDef[]): strin
     <div class="panel-head">
       <button class="btn btn-ghost" type="button" data-action="title">← Back</button>
       <h2>Levels</h2>
-      <span class="muted">${cleared}/${levels.length} cleared</span>
+      <span class="muted">${cleared}/${total} cleared</span>
     </div>
-    <div class="level-grid">${cards}</div>
+    ${sections}
+  </div>`;
+}
+
+/** Theme picker and editor. Docked to the side so the playfield behind it previews changes live. */
+export function themesScreen(save: SaveData, message = ''): string {
+  const active = findTheme(save.settings.theme, save.customThemes);
+  const option = (t: Theme): string => `
+    <button class="theme-option" type="button" data-action="pick-theme" data-id="${esc(t.id)}" aria-pressed="${t.id === active.id}">
+      ${dots(t)}<span class="theme-name">${esc(t.name)}</span>${t.custom ? '<span class="theme-badge">custom</span>' : ''}
+    </button>`;
+  const editor = active.custom
+    ? `
+    <div class="theme-editor">
+      <label class="field">
+        <span>Name</span>
+        <input type="text" data-theme-name value="${esc(active.name)}" maxlength="24" spellcheck="false" />
+      </label>
+      <div class="color-grid">
+        ${THEME_FIELDS.map(
+          ([key, label]) => `
+          <label class="color-field">
+            <input type="color" data-color="${key}" value="${active[key]}" />
+            <span>${label}</span>
+          </label>`,
+        ).join('')}
+      </div>
+      <label class="check">
+        <input type="checkbox" data-theme-glow ${active.glow ? 'checked' : ''} />
+        <span>Glow</span>
+      </label>
+      <div class="row">
+        <button class="btn btn-ghost" type="button" data-action="copy-theme">Copy share code</button>
+        <button class="btn btn-ghost danger" type="button" data-action="delete-theme">Delete</button>
+      </div>
+    </div>`
+    : `<p class="muted small">Built-in themes can't be edited. Duplicate one to make it your own.</p>`;
+  return `
+  <div class="panel panel-dock">
+    <div class="panel-head">
+      <button class="btn btn-ghost" type="button" data-action="title" autofocus>← Back</button>
+      <h2>Themes</h2>
+    </div>
+    <div class="theme-list" role="group" aria-label="Themes">
+      ${PRESETS.map(option).join('')}
+      ${save.customThemes.map(option).join('')}
+    </div>
+    <div class="row">
+      <button class="btn" type="button" data-action="new-theme">${active.custom ? 'Duplicate' : 'Duplicate & edit'}</button>
+    </div>
+    ${editor}
+    <form class="import" data-import>
+      <input type="text" name="code" placeholder="Paste a share code (TS1.…)" spellcheck="false" autocomplete="off" aria-label="Theme share code" />
+      <button class="btn btn-ghost" type="submit">Import</button>
+    </form>
+    <p class="theme-msg" role="status">${esc(message)}</p>
   </div>`;
 }
 
@@ -105,10 +174,10 @@ export function howToScreen(): string {
   </div>`;
 }
 
-export function pauseScreen(level: LevelDef, index: number): string {
+export function pauseScreen(level: LevelDef, index: number, chapter: Chapter): string {
   return `
   <div class="panel">
-    <p class="eyebrow">Level ${pad(index + 1)} · paused</p>
+    <p class="eyebrow">Level ${pad(index + 1)} · ${esc(chapter.name)} · paused</p>
     <h2>${level.name}</h2>
     ${level.hint ? `<p class="tagline">${level.hint}</p>` : '<div style="height:20px"></div>'}
     <div class="menu">

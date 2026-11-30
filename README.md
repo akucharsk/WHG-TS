@@ -15,7 +15,7 @@ This is a TypeScript rewrite of [WHG](https://github.com/akucharsk/WHG), a five-
 - **Fairer collisions.** Orbs use round hitboxes instead of squares. The player slides flush against walls, and floors are any union of rectangles, so the player is no longer required to fit inside a single one.
 - **Checkpoints bank coins.** Coins you're carrying are lost when you die, but the ones you've brought to a checkpoint stay collected. The portal shows how many coins are still missing.
 - **Progress & settings** (unlocked levels, best deaths and times per level, sound, timer, screen shake) are saved in `localStorage`. Nothing leaves your browser.
-- **Themes.** The default *Classic* theme keeps the prototype's palette: red player, blue orbs, yellow coins and its green checkpoints. *Neon* and *Ember* are alternatives (title screen → Theme).
+- **Themes, including your own.** The default *Classic* theme keeps the prototype's palette: red player, blue orbs, yellow coins and its green checkpoints. *Neon*, *Ember* and *High contrast* are built in, and the theme editor (title screen → Theme) lets you duplicate any theme and recolour the player, orbs, coins, checkpoints, portal, floor, walls and background, toggle the glow, and swap themes with friends as `TS1.…` share codes. Custom themes are stored locally with your progress.
 - **Juice.** Particles, screen shake, checkpoint ripples, and sound effects generated with WebAudio, so the game ships no audio files.
 - **The cheat console is still here.** Press <kbd>Left Ctrl</kbd> (or <kbd>`</kbd>) and use the original commands. Runs where you cheated don't count toward best scores.
 
