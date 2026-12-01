@@ -1,10 +1,16 @@
-# WHG-TS · Tight Spot
+# NeoWHG
 
 A precision dodge game for the browser: steer a square through storms of orbs, grab every coin, then make it to the portal.
 
-**Play it:** https://whg-ts.pages.dev
+**Play it:** https://neowhg.pages.dev
 
-This is a TypeScript rewrite of [WHG](https://github.com/akucharsk/WHG), a five-level pygame prototype. The original Python code lives untouched in [`legacy/pygame/`](legacy/pygame) and the full original commit history is kept in this repo.
+## Credit
+
+NeoWHG is built on top of the classic **[World's Hardest Game](https://poki.com/en/g/worlds-hardest-game) by Snubby Land**. The red square, the blue dots, the yellow coins and the green safe zones all come from it. It deserves the credit, so go play the original on [Poki](https://poki.com/en/g/worlds-hardest-game). The levels here are new, and the *OG* theme brings back the original's look as one option among several.
+
+## Where it comes from
+
+The repository is called `WHG-TS` because it's the TypeScript version of [WHG](https://github.com/akucharsk/WHG), a five-level pygame prototype. The original Python code lives untouched in [`legacy/pygame/`](legacy/pygame) and the full original commit history is kept in this repo.
 
 ## What's new compared to the pygame version
 
@@ -24,8 +30,17 @@ This is a TypeScript rewrite of [WHG](https://github.com/akucharsk/WHG), a five-
 - **Fairer collisions.** Orbs use round hitboxes instead of squares. The player slides flush against walls, and floors are any union of rectangles, so the player is no longer required to fit inside a single one.
 - **Checkpoints bank coins.** Coins you're carrying are lost when you die, but the ones you've brought to a checkpoint stay collected. The portal shows how many coins are still missing.
 - **Progress & settings** (unlocked levels, best deaths and times per level, sound, timer, screen shake) are saved in `localStorage`. Nothing leaves your browser.
-- **Themes, including your own.** The default *Classic* theme keeps the prototype's palette: red player, blue orbs, yellow coins and its green checkpoints. *Neon*, *Ember* and *High contrast* are built in, and the theme editor (title screen → Theme) lets you duplicate any theme and recolour the player, orbs, coins, checkpoints, portal, floor, walls and background, toggle the glow, and swap themes with friends as `TS1.…` share codes. Custom themes are stored locally with your progress.
-- **Juice.** Particles, screen shake, checkpoint ripples, and sound effects generated with WebAudio, so the game ships no audio files.
+- **Looks and themes, including your own.** A theme is a *look* (how things are drawn) plus a palette, and the menus restyle to match:
+
+  | Look | Presets | What it's like |
+  | --- | --- | --- |
+  | Flat | OG, Midnight, Paper | The original game's style: flat colours, a checkered floor, black outlines, no glow or particles. You just fade out when you die. *OG* is the classic lavender and checkerboard. |
+  | Neon | Neon (default), Synth, Ember, High contrast | The rewrite's first look: glowing shapes on a dark grid, with particles, ripples and screen shake. |
+  | Pixel | Arcade, Pocket | Everything drawn in 3 × 3 blocks at 320 × 240, with spinning coins, bevelled sprites and a bitmap font. |
+  | Blueprint | Blueprint | Linework and hatching on drafting paper. Coins are centre marks, and the portal gets a callout. |
+
+  The theme editor (title screen → Theme) lets you duplicate any theme, switch its look, recolour the player, orbs, coins, checkpoints, portal, floor, checker/grid, walls and background, and swap themes with friends as `WHG1.…` share codes (older `TS1.…` codes still import). `?theme=og` in the URL switches theme directly. Custom themes are stored locally with your progress.
+- **Juice where the look wants it.** Neon has particles, screen shake and checkpoint ripples, Pixel bursts into blocks, and Flat stays as plain as the original. Sound effects are generated with WebAudio, so the game ships no audio files.
 - **The cheat console is still here.** Press <kbd>Left Ctrl</kbd> (or <kbd>`</kbd>) and use the original commands. Runs where you cheated don't count toward best scores.
 
 ## Controls
@@ -45,20 +60,21 @@ Cheat commands: `gamerule.god=True`, `gamerule.god=False`, `gameplay.coins.colle
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173 — add ?level=N to jump straight into a level
+npm run dev        # http://localhost:5173 — add ?level=N to jump into a level, ?theme=<id> to switch theme
 npm test           # unit tests + the solvability check for every level
 npm run build      # typecheck + production build into dist/
-npm run deploy     # build and publish to Cloudflare Pages (whg-ts.pages.dev)
+npm run deploy     # build and publish to Cloudflare Pages (neowhg.pages.dev)
 ```
 
-`npm run deploy` publishes to the `whg-ts` Pages project in the *vibe-projects* Cloudflare account. Log in with `wrangler login` as a member of that account, or set `CLOUDFLARE_API_TOKEN` to a token with **Account → Cloudflare Pages → Edit** on it.
+`npm run deploy` publishes to the `neowhg` Pages project in the *vibe-projects* Cloudflare account. Log in with `wrangler login` as a member of that account, or set `CLOUDFLARE_API_TOKEN` to a token with **Account → Cloudflare Pages → Edit** on it.
 
 ### Project layout
 
 ```
 src/
   engine/     geometry, input (keys / touch / gamepad), WebAudio sfx, localStorage
-  game/       constants, World simulation, enemies, renderer, cheat console
+  game/       constants, World simulation, enemies, renderer, themes, cheat console
+    looks/    one painter per look: flat.ts, neon.ts, pixel.ts, blueprint.ts
   levels/     classic.ts (ported pygame levels), fresh.ts (Rewrite chapter), packs/ (later chapters),
               index.ts (chapter order), map.ts (tile-map parser), helpers.ts (orb builders)
   sim/        solver.ts — brute-force death-free route search used by the tests

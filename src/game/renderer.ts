@@ -1,8 +1,18 @@
 import type { Rect } from '../engine/geometry';
-import { COIN_RADIUS, ENEMY_RADIUS, HEIGHT, PLAYER_SIZE, WIDTH } from './constants';
-import { DEFAULT_THEME, resolve, type Palette } from './themes';
+import { PLAYER_SIZE, WIDTH } from './constants';
+import { blueprint } from './looks/blueprint';
+import { flat } from './looks/flat';
+import { neon } from './looks/neon';
+import type { Painter, Sprite } from './looks/painter';
+import { pixel } from './looks/pixel';
+import { DEFAULT_THEME, resolve, type Look, type Palette } from './themes';
 import type { LevelDef } from './types';
 import type { World } from './world';
+
+const PAINTERS: Record<Look, Painter> = { flat, neon, pixel, blueprint };
+
+/** Frames the player takes to fade out where it died (looks with `deathFade`). */
+const DEATH_FADE = 22;
 
 interface Particle {
   x: number;
@@ -24,18 +34,23 @@ interface Ripple {
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 const easeOutBack = (t: number): number => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
 
+/**
+ * Owns the canvas, the cached floor layer, sprites, effects and interpolation. What things look
+ * like is up to the active look's Painter (src/game/looks/).
+ */
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private scale = 1;
   private floorLayer: HTMLCanvasElement | null = null;
   private floorFor: LevelDef | null = null;
-  private enemySprite: HTMLCanvasElement | null = null;
-  private playerSprite: HTMLCanvasElement | null = null;
+  private enemySprite: Sprite | null = null;
+  private playerSprite: Sprite | null = null;
   private particles: Particle[] = [];
   private ripples: Ripple[] = [];
   private shake = 0;
   private flash = 0;
   private theme: Palette = resolve(DEFAULT_THEME);
+  private painter: Painter = PAINTERS[this.theme.look];
   shakeEnabled = true;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -50,9 +65,9 @@ export class Renderer {
 
   setTheme(theme: Palette): void {
     this.theme = theme;
+    this.painter = PAINTERS[theme.look];
     this.floorFor = null;
-    this.enemySprite = this.makeEnemySprite();
-    this.playerSprite = this.makePlayerSprite();
+    this.buildSprites();
   }
 
   /** Size the backing store for the CSS box the canvas occupies. */
@@ -62,13 +77,18 @@ export class Renderer {
     this.canvas.height = Math.max(1, Math.round(cssHeight * dpr));
     this.scale = this.canvas.width / WIDTH;
     this.floorFor = null;
-    this.enemySprite = this.makeEnemySprite();
-    this.playerSprite = this.makePlayerSprite();
+    this.buildSprites();
   }
 
-  // --- effects ---------------------------------------------------------------
+  private buildSprites(): void {
+    this.enemySprite = this.painter.enemySprite(this.theme, this.scale);
+    this.playerSprite = this.painter.playerSprite(this.theme, this.scale);
+  }
+
+  // --- effects (each look opts in to the ones it uses) -------------------------------------
 
   burst(x: number, y: number, color: string, count: number, speed = 4): void {
+    if (!this.painter.fx.particles) return;
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = speed * (0.35 + Math.random());
@@ -78,15 +98,15 @@ export class Renderer {
   }
 
   ripple(zone: Rect, color: string): void {
-    this.ripples.push({ zone, age: 0, color });
+    if (this.painter.fx.ripples) this.ripples.push({ zone, age: 0, color });
   }
 
   kick(amount: number): void {
-    if (this.shakeEnabled) this.shake = Math.max(this.shake, amount);
+    if (this.shakeEnabled && this.painter.fx.shake) this.shake = Math.max(this.shake, amount);
   }
 
   flashScreen(): void {
-    this.flash = 1;
+    if (this.painter.fx.flash) this.flash = 1;
   }
 
   clearEffects(): void {
@@ -115,19 +135,26 @@ export class Renderer {
 
   // --- frame -----------------------------------------------------------------
 
+  /** Rounds to the look's pixel grid (a no-op for smooth looks). */
+  private snap(v: number): number {
+    const g = this.painter.snap;
+    return g ? Math.round(v / g) * g : v;
+  }
+
   render(world: World, alpha: number, opts: { showPlayer: boolean; time: number }): void {
     const { ctx } = this;
     const s = this.scale;
     if (this.floorFor !== world.level) this.buildFloor(world.level);
 
-    const sx = this.shake ? (Math.random() - 0.5) * this.shake : 0;
-    const sy = this.shake ? (Math.random() - 0.5) * this.shake : 0;
+    const sx = this.snap(this.shake ? (Math.random() - 0.5) * this.shake : 0);
+    const sy = this.snap(this.shake ? (Math.random() - 0.5) * this.shake : 0);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.floorLayer!, Math.round(sx * s), Math.round(sy * s));
     ctx.setTransform(s, 0, 0, s, sx * s, sy * s);
+    ctx.imageSmoothingEnabled = !this.painter.snap;
 
-    this.drawZones(world, opts.time);
-    this.drawCoins(world, opts.time);
+    this.painter.zones(ctx, world, this.theme, opts.time);
+    this.painter.coins(ctx, world, this.theme, opts.time);
     if (opts.showPlayer) this.drawPlayer(world, alpha);
     this.drawEnemies(world, alpha);
     this.drawEffects();
@@ -139,129 +166,35 @@ export class Renderer {
     }
   }
 
-  private drawZones(world: World, time: number): void {
-    const { ctx } = this;
-    const pulse = 0.5 + 0.5 * Math.sin(time * 3);
-    world.level.checkpoints.forEach((z, i) => {
-      const active = i === world.spawnIndex;
-      ctx.fillStyle = `rgba(${this.theme.safe}, ${active ? 0.2 + pulse * 0.06 : 0.11})`;
-      ctx.fillRect(z.x, z.y, z.w, z.h);
-      ctx.strokeStyle = `rgba(${this.theme.safe}, ${active ? 0.85 : 0.4})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(z.x + 1, z.y + 1, z.w - 2, z.h - 2);
-      if (active) this.brackets(z, `rgba(${this.theme.safe}, 0.95)`);
-    });
-
-    const f = world.level.finish;
-    const open = world.coinsLeft === 0;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(f.x, f.y, f.w, f.h);
-    ctx.clip();
-    ctx.fillStyle = `rgba(${this.theme.portal}, ${open ? 0.26 + pulse * 0.1 : 0.1})`;
-    ctx.fillRect(f.x, f.y, f.w, f.h);
-    // Diagonal stripes: still while locked, sliding once every coin is in.
-    ctx.strokeStyle = `rgba(${this.theme.portal}, ${open ? 0.35 : 0.14})`;
-    ctx.lineWidth = 6;
-    const offset = open ? (time * 40) % 24 : 0;
-    ctx.beginPath();
-    for (let d = -f.h - 24; d < f.w + 24; d += 24) {
-      ctx.moveTo(f.x + d + offset, f.y + f.h);
-      ctx.lineTo(f.x + d + offset + f.h, f.y);
-    }
-    ctx.stroke();
-    ctx.restore();
-    ctx.strokeStyle = `rgba(${this.theme.portal}, ${open ? 0.95 : 0.45})`;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(f.x + 1, f.y + 1, f.w - 2, f.h - 2);
-    if (!open) {
-      ctx.fillStyle = `rgba(${this.theme.portal}, 0.9)`;
-      ctx.font = '600 15px "Chakra Petch", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`◆ ${world.coinsLeft}`, f.x + f.w / 2, f.y + f.h / 2);
-    }
-  }
-
-  private brackets(z: Rect, color: string): void {
-    const { ctx } = this;
-    const l = Math.min(14, z.w / 3, z.h / 3);
-    const i = 5;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    for (const [cx, cy, dx, dy] of [
-      [z.x + i, z.y + i, 1, 1],
-      [z.x + z.w - i, z.y + i, -1, 1],
-      [z.x + i, z.y + z.h - i, 1, -1],
-      [z.x + z.w - i, z.y + z.h - i, -1, -1],
-    ] as const) {
-      ctx.moveTo(cx, cy + dy * l);
-      ctx.lineTo(cx, cy);
-      ctx.lineTo(cx + dx * l, cy);
-    }
-    ctx.stroke();
-  }
-
-  private drawCoins(world: World, time: number): void {
-    const { ctx } = this;
-    world.coins.forEach((c, i) => {
-      if (c.state === 'banked') return;
-      if (c.state === 'held') {
-        // A ghost marks where a carried coin returns if you die before a checkpoint.
-        ctx.strokeStyle = `rgba(${this.theme.coin}, 0.35)`;
-        ctx.setLineDash([3, 4]);
-        ctx.lineWidth = 1.5;
-        this.diamond(c.x, c.y, COIN_RADIUS, 1);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        return;
-      }
-      const spin = Math.cos(time * 2.6 + i * 0.9);
-      const bob = Math.sin(time * 2 + i) * 1.5;
-      ctx.save();
-      ctx.shadowColor = `rgb(${this.theme.coin})`;
-      ctx.shadowBlur = this.theme.glow ? 14 * this.scale : 0;
-      ctx.fillStyle = `rgb(${this.theme.coin})`;
-      this.diamond(c.x, c.y + bob, COIN_RADIUS, Math.max(0.35, Math.abs(spin)));
-      ctx.fill();
-      ctx.restore();
-      ctx.fillStyle = 'rgba(255, 246, 214, 0.85)';
-      this.diamond(c.x, c.y + bob, COIN_RADIUS * 0.42, Math.max(0.35, Math.abs(spin)));
-      ctx.fill();
-    });
-  }
-
-  private diamond(x: number, y: number, r: number, sx: number): void {
-    const { ctx } = this;
-    ctx.beginPath();
-    ctx.moveTo(x, y - r);
-    ctx.lineTo(x + r * 0.8 * sx, y);
-    ctx.lineTo(x, y + r);
-    ctx.lineTo(x - r * 0.8 * sx, y);
-    ctx.closePath();
+  private drawSprite(sprite: Sprite, cx: number, cy: number, k = 1): void {
+    const size = sprite.size * k;
+    this.ctx.drawImage(sprite.canvas, this.snap(cx - size / 2), this.snap(cy - size / 2), size, size);
   }
 
   private drawPlayer(world: World, alpha: number): void {
     const p = world.player;
-    if (!p.alive || !this.playerSprite) return;
+    const sprite = this.playerSprite;
+    if (!sprite) return;
+    const { fx } = this.painter;
+    let opacity = 1;
+    if (!p.alive) {
+      // Dead players stay where they died (prev == current), so no interpolation is needed.
+      opacity = fx.deathFade ? 1 - (world.frame - p.diedAt) / DEATH_FADE : 0;
+      if (opacity <= 0) return;
+    }
     const x = lerp(p.prevX, p.x, alpha) + PLAYER_SIZE / 2;
     const y = lerp(p.prevY, p.y, alpha) + PLAYER_SIZE / 2;
     const age = world.frame - p.spawnedAt;
-    const k = age < 12 ? Math.max(0.2, easeOutBack(age / 12)) : 1;
-    const size = this.playerSprite.width / this.scale;
-    this.ctx.drawImage(this.playerSprite, x - (size * k) / 2, y - (size * k) / 2, size * k, size * k);
+    const k = fx.popIn && age < 12 ? Math.max(0.2, easeOutBack(age / 12)) : 1;
+    this.ctx.globalAlpha = opacity;
+    this.drawSprite(sprite, x, y, k);
+    this.ctx.globalAlpha = 1;
   }
 
   private drawEnemies(world: World, alpha: number): void {
     const sprite = this.enemySprite;
     if (!sprite) return;
-    const size = sprite.width / this.scale;
-    for (const e of world.enemies) {
-      const x = lerp(e.prevX, e.x, alpha);
-      const y = lerp(e.prevY, e.y, alpha);
-      this.ctx.drawImage(sprite, x - size / 2, y - size / 2, size, size);
-    }
+    for (const e of world.enemies) this.drawSprite(sprite, lerp(e.prevX, e.x, alpha), lerp(e.prevY, e.y, alpha));
   }
 
   private drawEffects(): void {
@@ -269,7 +202,8 @@ export class Renderer {
     for (const p of this.particles) {
       ctx.globalAlpha = Math.max(0, p.life / p.max);
       ctx.fillStyle = p.color;
-      ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+      const size = this.painter.snap ? Math.max(this.painter.snap, this.snap(p.size)) : p.size;
+      ctx.fillRect(this.snap(p.x - size / 2), this.snap(p.y - size / 2), size, size);
     }
     ctx.globalAlpha = 1;
     for (const r of this.ripples) {
@@ -281,113 +215,20 @@ export class Renderer {
     }
   }
 
-  // --- cached layers -----------------------------------------------------------
+  // --- cached layer ------------------------------------------------------------------
 
   private buildFloor(level: LevelDef): void {
     const layer = this.floorLayer ?? document.createElement('canvas');
     layer.width = this.canvas.width;
     layer.height = this.canvas.height;
     const ctx = layer.getContext('2d')!;
-    const s = this.scale;
-    ctx.setTransform(s, 0, 0, s, 0, 0);
-
+    // The playfield's aspect ratio rarely divides evenly into device pixels; cover the partial last row too.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = this.theme.background;
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    ctx.fillStyle = this.theme.backgroundDot;
-    for (let y = 12; y < HEIGHT; y += 24) for (let x = 12; x < WIDTH; x += 24) ctx.fillRect(x - 1, y - 1, 2, 2);
-
-    // Outline the union by painting every rect grown by the border first, then the floor on top.
-    ctx.save();
-    ctx.shadowColor = `${this.theme.walls}88`;
-    ctx.shadowBlur = this.theme.glow ? 18 * s : 0;
-    ctx.fillStyle = this.theme.walls;
-    for (const b of level.bounds) ctx.fillRect(b.x - 3, b.y - 3, b.w + 6, b.h + 6);
-    ctx.restore();
-    ctx.fillStyle = this.theme.floor;
-    for (const b of level.bounds) ctx.fillRect(b.x, b.y, b.w, b.h);
-
-    ctx.save();
-    ctx.beginPath();
-    for (const b of level.bounds) ctx.rect(b.x, b.y, b.w, b.h);
-    ctx.clip();
-    ctx.strokeStyle = this.theme.floorGrid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0; x <= WIDTH; x += 24) {
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, HEIGHT);
-    }
-    for (let y = 0; y <= HEIGHT; y += 24) {
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(WIDTH, y + 0.5);
-    }
-    ctx.stroke();
-    ctx.restore();
-
+    ctx.fillRect(0, 0, layer.width, layer.height);
+    ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    this.painter.floor(ctx, level, this.theme);
     this.floorLayer = layer;
     this.floorFor = level;
   }
-
-  private makeEnemySprite(): HTMLCanvasElement {
-    const r = ENEMY_RADIUS;
-    const glow = 10;
-    const logical = (r + glow) * 2;
-    const c = document.createElement('canvas');
-    c.width = c.height = Math.ceil(logical * this.scale);
-    const ctx = c.getContext('2d')!;
-    ctx.scale(this.scale, this.scale);
-    const m = logical / 2;
-    if (this.theme.glow) {
-      const halo = ctx.createRadialGradient(m, m, r * 0.6, m, m, r + glow);
-      halo.addColorStop(0, `rgba(${this.theme.enemy}, 0.45)`);
-      halo.addColorStop(1, `rgba(${this.theme.enemy}, 0)`);
-      ctx.fillStyle = halo;
-      ctx.fillRect(0, 0, logical, logical);
-    }
-    ctx.fillStyle = `rgb(${this.theme.enemy})`;
-    ctx.beginPath();
-    ctx.arc(m, m, r, 0, Math.PI * 2);
-    ctx.fill();
-    const core = ctx.createRadialGradient(m - r * 0.25, m - r * 0.3, 0, m, m, r * 0.75);
-    core.addColorStop(0, this.theme.enemyCore);
-    core.addColorStop(1, `${this.theme.enemyCore}00`);
-    ctx.fillStyle = core;
-    ctx.beginPath();
-    ctx.arc(m, m, r * 0.75, 0, Math.PI * 2);
-    ctx.fill();
-    return c;
-  }
-
-  private makePlayerSprite(): HTMLCanvasElement {
-    const size = PLAYER_SIZE;
-    const glow = 12;
-    const logical = size + glow * 2;
-    const c = document.createElement('canvas');
-    c.width = c.height = Math.ceil(logical * this.scale);
-    const ctx = c.getContext('2d')!;
-    ctx.scale(this.scale, this.scale);
-    ctx.shadowColor = `rgb(${this.theme.player})`;
-    ctx.shadowBlur = this.theme.glow ? glow * this.scale : 0;
-    ctx.fillStyle = `rgb(${this.theme.player})`;
-    roundRect(ctx, glow, glow, size, size, 6);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(9, 12, 24, 0.55)';
-    roundRect(ctx, glow + 6, glow + 6, size - 12, size - 12, 3);
-    ctx.fill();
-    ctx.fillStyle = this.theme.playerCore;
-    roundRect(ctx, glow + 11, glow + 11, size - 22, size - 22, 2);
-    ctx.fill();
-    return c;
-  }
-}
-
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
 }

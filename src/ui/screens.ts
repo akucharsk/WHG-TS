@@ -1,8 +1,16 @@
 import type { SaveData } from '../engine/storage';
-import { findTheme, PRESETS, THEME_FIELDS, type Theme } from '../game/themes';
+import { fieldLabel, findTheme, LOOKS, PRESETS, THEME_FIELDS, type Theme } from '../game/themes';
 import type { Chapter, LevelDef } from '../game/types';
 
 export const REPO_URL = 'https://github.com/akucharsk/WHG-TS';
+/** The game NeoWHG is built on. */
+export const ORIGINAL_URL = 'https://poki.com/en/g/worlds-hardest-game';
+
+const ext = (href: string, text: string): string => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+
+/** Credit to the original game, shown on the title and how-to screens. */
+const credit = (): string =>
+  `<p class="credit">Built on top of the classic ${ext(ORIGINAL_URL, 'World’s Hardest Game')} by Snubby Land. It deserves the credit: go play the original on ${ext(ORIGINAL_URL, 'Poki')}.</p>`;
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
@@ -30,8 +38,7 @@ export function titleScreen(save: SaveData, levels: readonly LevelDef[]): string
   const theme = findTheme(save.settings.theme, save.customThemes);
   return `
   <div class="panel">
-    <p class="eyebrow">WHG-TS</p>
-    <h1 class="logo">Tight<span>Spot</span></h1>
+    <h1 class="logo">Neo<span>WHG</span></h1>
     <p class="tagline">Steer a square through storms of orbs. Grab every coin, then make it to the portal.</p>
     <div class="menu">
       <button class="btn btn-primary" type="button" data-action="play" autofocus>
@@ -46,7 +53,8 @@ export function titleScreen(save: SaveData, levels: readonly LevelDef[]): string
       ${toggle('shake', 'Screen shake', save.settings.shake)}
       <button class="toggle theme-toggle" type="button" data-action="themes">${dots(theme)}Theme · ${esc(theme.name)}</button>
     </div>
-    <p class="meta">${levels.length} levels · ${classic} from the original pygame build, ${levels.length - classic} new · <a href="${REPO_URL}" target="_blank" rel="noopener">source</a></p>
+    ${credit()}
+    <p class="meta">${levels.length} levels · ${classic} from the pygame prototype, ${levels.length - classic} new · ${ext(REPO_URL, 'source')}</p>
   </div>`;
 }
 
@@ -101,26 +109,41 @@ export function themesScreen(save: SaveData, message = ''): string {
     <button class="theme-option" type="button" data-action="pick-theme" data-id="${esc(t.id)}" aria-pressed="${t.id === active.id}">
       ${dots(t)}<span class="theme-name">${esc(t.name)}</span>${t.custom ? '<span class="theme-badge">custom</span>' : ''}
     </button>`;
+  const look = LOOKS.find((l) => l.id === active.look)!;
+  const group = (title: string, themes: readonly Theme[]): string =>
+    themes.length ? `<p class="theme-group">${esc(title)}</p><div class="theme-row">${themes.map(option).join('')}</div>` : '';
   const editor = active.custom
     ? `
     <div class="theme-editor">
-      <label class="field">
-        <span>Name</span>
-        <input type="text" data-theme-name value="${esc(active.name)}" maxlength="24" spellcheck="false" />
-      </label>
+      <div class="field-row">
+        <label class="field">
+          <span>Name</span>
+          <input type="text" data-theme-name value="${esc(active.name)}" maxlength="24" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>Look</span>
+          <select data-theme-look>
+            ${LOOKS.map((l) => `<option value="${l.id}" ${l.id === active.look ? 'selected' : ''}>${l.name}</option>`).join('')}
+          </select>
+        </label>
+      </div>
       <div class="color-grid">
         ${THEME_FIELDS.map(
-          ([key, label]) => `
+          ([key]) => `
           <label class="color-field">
             <input type="color" data-color="${key}" value="${active[key]}" />
-            <span>${label}</span>
+            <span>${fieldLabel(key, active.look)}</span>
           </label>`,
         ).join('')}
       </div>
-      <label class="check">
+      ${
+        active.look === 'neon'
+          ? `<label class="check">
         <input type="checkbox" data-theme-glow ${active.glow ? 'checked' : ''} />
         <span>Glow</span>
-      </label>
+      </label>`
+          : ''
+      }
       <div class="row">
         <button class="btn btn-ghost" type="button" data-action="copy-theme">Copy share code</button>
         <button class="btn btn-ghost danger" type="button" data-action="delete-theme">Delete</button>
@@ -134,15 +157,16 @@ export function themesScreen(save: SaveData, message = ''): string {
       <h2>Themes</h2>
     </div>
     <div class="theme-list" role="group" aria-label="Themes">
-      ${PRESETS.map(option).join('')}
-      ${save.customThemes.map(option).join('')}
+      ${LOOKS.map((l) => group(l.name, PRESETS.filter((t) => t.look === l.id))).join('')}
+      ${group('Yours', save.customThemes)}
     </div>
+    <p class="muted small look-blurb"><b>${look.name}.</b> ${look.blurb}</p>
     <div class="row">
       <button class="btn" type="button" data-action="new-theme">${active.custom ? 'Duplicate' : 'Duplicate & edit'}</button>
     </div>
     ${editor}
     <form class="import" data-import>
-      <input type="text" name="code" placeholder="Paste a share code (TS1.…)" spellcheck="false" autocomplete="off" aria-label="Theme share code" />
+      <input type="text" name="code" placeholder="Paste a share code (WHG1.…)" spellcheck="false" autocomplete="off" aria-label="Theme share code" />
       <button class="btn btn-ghost" type="submit">Import</button>
     </form>
     <p class="theme-msg" role="status">${esc(message)}</p>
@@ -171,6 +195,7 @@ export function howToScreen(): string {
       <dt><kbd>Left Ctrl</kbd> <kbd>\`</kbd></dt><dd>Cheat console (type <code>help</code>). Best scores aren't saved on cheated runs.</dd>
     </dl>
     <button class="btn btn-primary" type="button" data-action="play">Play</button>
+    ${credit()}
   </div>`;
 }
 

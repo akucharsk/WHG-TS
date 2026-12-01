@@ -27,6 +27,8 @@ export interface Player {
   alive: boolean;
   /** Frame of the last (re)spawn, for the pop-in animation. */
   spawnedAt: number;
+  /** Frame of the last death, for the fade-out. */
+  diedAt: number;
 }
 
 export interface Input {
@@ -53,7 +55,7 @@ export class World {
     this.enemies = level.enemies.map((d) => new Enemy(d));
     this.coins = level.coins.map(([x, y]) => ({ x, y, state: 'free' as CoinState }));
     const s = this.spawnPoint(0);
-    this.player = { x: s.x, y: s.y, prevX: s.x, prevY: s.y, alive: true, spawnedAt: 0 };
+    this.player = { x: s.x, y: s.y, prevX: s.x, prevY: s.y, alive: true, spawnedAt: 0, diedAt: -Infinity };
   }
 
   spawnPoint(index: number): { x: number; y: number } {
@@ -166,6 +168,7 @@ export class World {
     const p = this.player;
     this.deaths++;
     p.alive = false;
+    p.diedAt = this.frame;
     this.respawnIn = RESPAWN_FRAMES;
     for (const c of this.coins) if (c.state === 'held') c.state = 'free';
     this.events.push({ type: 'death', x: p.x + PLAYER_SIZE / 2, y: p.y + PLAYER_SIZE / 2 });

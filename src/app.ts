@@ -4,7 +4,7 @@ import { loadSave, writeSave, type SaveData, type Settings } from './engine/stor
 import { CHEAT_HELP, parseCheat } from './game/cheats';
 import { HEIGHT, MAX_SPEED_MUL, SPEED_UP, STEP_MS, WIDTH } from './game/constants';
 import { Renderer } from './game/renderer';
-import { duplicate, exportCode, findTheme, importCode, resolve, type ColorField, type Theme } from './game/themes';
+import { duplicate, exportCode, findTheme, importCode, LOOKS, PRESETS, resolve, type ColorField, type Look, type Theme } from './game/themes';
 import { World } from './game/world';
 import { CHAPTERS, chapterOf, LEVELS } from './levels';
 import {
@@ -27,6 +27,12 @@ const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
   if (!el) throw new Error(`#${id} missing`);
   return el as T;
+};
+
+/** Form controls that use the keyboard themselves. */
+const isField = (target: EventTarget | null): boolean => {
+  const tag = (target as HTMLElement | null)?.tagName;
+  return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
 };
 
 const SOUND_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
@@ -76,15 +82,22 @@ export class App {
   private hudKey = '';
 
   start(): void {
+    const params = new URLSearchParams(location.search);
+    // `?theme=<id>` switches to a built-in theme (or one of your own) and remembers it.
+    const themeParam = params.get('theme');
+    if (themeParam && [...PRESETS, ...this.save.customThemes].some((t) => t.id === themeParam)) {
+      this.save.settings.theme = themeParam;
+      writeSave(this.save);
+    }
     this.applySettings();
     this.wire();
     new ResizeObserver(() => this.layout()).observe(this.el.stage);
     this.layout();
     // `?level=N` (or a level id) deep-links into an unlocked level (any level on the dev server).
-    const param = new URLSearchParams(location.search).get('level') ?? '';
+    const param = params.get('level') ?? '';
     const byId = LEVELS.findIndex((l) => l.id === param);
     const wanted = byId >= 0 ? byId : Number(param) - 1;
-    const screen = new URLSearchParams(location.search).get('screen');
+    const screen = params.get('screen');
     if (wanted >= 0 && wanted < LEVELS.length && (import.meta.env.DEV || wanted <= this.save.unlocked)) this.startLevel(wanted);
     else if (screen === 'levels' || screen === 'themes' || screen === 'howto') this.show(screen);
     else this.show('title');
@@ -374,7 +387,7 @@ export class App {
     // Arrow keys move focus between menu buttons (not while typing or picking a colour).
     this.el.screen.addEventListener('keydown', (e) => {
       const dir = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
-      if (!dir || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if (!dir || isField(e.target)) return;
       const buttons = [...this.el.screen.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
       const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
       const next = buttons[(at + dir + buttons.length) % buttons.length];
@@ -465,8 +478,8 @@ export class App {
       return;
     }
 
-    // Typing in a menu field (theme name, share code) must not trigger shortcuts.
-    if ((e.target as HTMLElement | null)?.tagName === 'INPUT' && e.code !== 'Escape') return;
+    // Typing in a menu field (theme name, share code, look) must not trigger shortcuts.
+    if (isField(e.target) && e.code !== 'Escape') return;
 
     const playing = this.state === 'playing';
     if (playing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
@@ -534,8 +547,10 @@ export class App {
     if (this.state !== 'themes') return;
     const focused = document.activeElement as HTMLElement | null;
     const key = focused?.dataset.id ?? focused?.dataset.action;
+    const onLook = !!focused && 'themeLook' in focused.dataset;
     this.el.screen.innerHTML = themesScreen(this.save, message);
     const again =
+      (onLook && this.el.screen.querySelector<HTMLElement>('[data-theme-look]')) ||
       (key && this.el.screen.querySelector<HTMLElement>(`[data-id="${CSS.escape(key)}"], [data-action="${CSS.escape(key)}"]`)) ||
       this.el.screen.querySelector<HTMLElement>('[aria-pressed="true"]');
     again?.focus({ preventScroll: true });
@@ -555,7 +570,19 @@ export class App {
     if (input.dataset.color) next = { ...current, [input.dataset.color as ColorField]: input.value.toLowerCase() };
     else if ('themeName' in input.dataset) next = { ...current, name: input.value.slice(0, 24) || 'Untitled' };
     else if ('themeGlow' in input.dataset) next = { ...current, glow: input.checked };
+    else if ('themeLook' in input.dataset && LOOKS.some((l) => l.id === input.value)) {
+      if (input.value === current.look) return;
+      next = { ...current, look: input.value as Look };
+    }
     if (!next) return;
+    if (next.look !== current.look) {
+      // Field labels and the glow switch depend on the look, so redraw the editor.
+      this.save.customThemes = this.save.customThemes.map((t) => (t.id === next.id ? next : t));
+      writeSave(this.save);
+      this.applySettings();
+      this.refreshThemes();
+      return;
+    }
     this.save.customThemes = this.save.customThemes.map((t) => (t.id === next.id ? next : t));
     this.applySettings();
     const option = this.el.screen.querySelector(`[data-id="${CSS.escape(next.id)}"]`);
@@ -587,14 +614,21 @@ export class App {
     this.el.timeWrap.hidden = !s.timer;
     const theme = resolve(this.activeTheme());
     this.renderer.setTheme(theme);
+    // The menus and HUD follow the look (fonts, corners, outlines) and the theme's colours.
+    document.documentElement.dataset.look = theme.look;
     const root = document.documentElement.style;
+    for (const [prop, value] of Object.entries(theme.ui)) root.setProperty(prop, value);
     root.setProperty('--player', `rgb(${theme.player})`);
     root.setProperty('--enemy', `rgb(${theme.enemy})`);
     root.setProperty('--coin', `rgb(${theme.coin})`);
     root.setProperty('--safe', `rgb(${theme.safe})`);
     root.setProperty('--portal', `rgb(${theme.portal})`);
+    root.setProperty('--player-edge', theme.playerEdge);
+    root.setProperty('--enemy-edge', theme.enemyEdge);
+    root.setProperty('--coin-edge', theme.coinEdge);
     root.setProperty('--accent', theme.accent);
     root.setProperty('--accent-ink', theme.accentInk);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.ui['--bg'] ?? '#070912');
   }
 
   private layout(): void {

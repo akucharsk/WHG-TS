@@ -1,8 +1,8 @@
 {
-  "name": "whg-ts",
+  "name": "neowhg",
   "private": true,
   "version": "2.0.0",
-  "description": "Browser/TypeScript rewrite of the WHG pygame prototype — a precision dodge game",
+  "description": "NeoWHG: a TypeScript browser game built on top of the classic World's Hardest Game by Snubby Land",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "solve": "vitest run tests/levels.test.ts",
-    "deploy": "npm run build && CLOUDFLARE_ACCOUNT_ID=28f1f754afce732051901b323d783bb4 wrangler pages deploy --project-name whg-ts --branch main"
+    "deploy": "npm run build && CLOUDFLARE_ACCOUNT_ID=28f1f754afce732051901b323d783bb4 wrangler pages deploy --project-name neowhg --branch main"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

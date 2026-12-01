@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "whg-ts",
+  "name": "neowhg",
   "compatibility_date": "2026-11-01",
-  // Cloudflare Pages project (whg-ts.pages.dev): Vite builds the game into ./dist and Pages serves it.
+  // Cloudflare Pages project (neowhg.pages.dev): Vite builds the game into ./dist and Pages serves it.
   "pages_build_output_dir": "./dist"
 }
