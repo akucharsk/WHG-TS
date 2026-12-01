@@ -56,6 +56,15 @@ export function loadSave(): SaveData {
   }
 }
 
+/**
+ * Moves the unlock frontier past every level the player has cleared. Levels change places when
+ * the game order changes, and nobody should find a level they've already beaten locked.
+ */
+export function reconcileUnlocked(save: SaveData, levelIds: readonly string[]): void {
+  const furthest = levelIds.reduce((max, id, i) => (save.levels[id] ? i : max), -1);
+  save.unlocked = Math.max(save.unlocked, Math.min(furthest + 1, levelIds.length - 1));
+}
+
 export function writeSave(data: SaveData): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(data));

@@ -1,9 +1,9 @@
 /**
- * Chapter B — "Orbits" (levels 23–32). Everything here turns: revolving doors, caged coins,
- * moons, clock hands, meshing rings, a combination lock, spiral arms, overlapping rings,
- * rose curves and a full orrery. Difficulty is medium and ramps up through the chapter.
+ * Pack B, "Orbits": everything here turns. Revolving doors, caged coins, moons, clock hands,
+ * meshing rings, a combination lock, spiral arms, overlapping rings, rose curves and a full
+ * orrery. Where each level sits in the game is decided in ../index.ts.
  */
-import type { Chapter, EnemyDef } from '../../game/types';
+import type { EnemyDef, LevelDef } from '../../game/types';
 import { at, fromMap, orbiter, ring, spoke, t, TAU } from '../helpers';
 
 /** A static orb with `around` more circling it at radius 20: a planet, a sun, a clock hub. */
@@ -406,9 +406,4 @@ const orrery = (() => {
   });
 })();
 
-export const PACK_B: Chapter = {
-  id: 'pack-b',
-  name: 'Orbits',
-  blurb: 'Everything turns. Learn the rhythm of the wheel and ride it.',
-  levels: [revolving, birdcages, moons, clockwork, docking, tumblers, eclipse, whirlpool, spirograph, orrery],
-};
+export const PACK_B: readonly LevelDef[] = [revolving, birdcages, moons, clockwork, docking, tumblers, eclipse, whirlpool, spirograph, orrery];

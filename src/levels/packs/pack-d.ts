@@ -1,12 +1,13 @@
 /**
- * Chapter D — "Labyrinth" (levels 43–52): maze-like layouts where the route you pick matters.
+ * Pack D, "Labyrinth": maze-like layouts where the route you pick matters.
  * Rooms joined by doorways, dead ends that hold coins, several checkpoints, and guards parked at
  * the chokepoints. Most levels also hide one or two tight spots (a barrel in a doorway, a thorn in
  * a gap, a post beside an airlock) that leave a few pixels of room and no more.
  *
  * Every level is checked by the solver in tests/levels.test.ts (beatable with orbs grown by 2 px).
+ * Where each level sits in the game is decided in ../index.ts.
  */
-import type { Chapter, EnemyDef, LevelDef, Point } from '../../game/types';
+import type { EnemyDef, LevelDef, Point } from '../../game/types';
 import { at, carousel, fromMap, patrol, ring, spoke, t } from '../helpers';
 
 /** One orb walking a polyline of tile centres, back and forth (or round and round with `loop`). */
@@ -61,7 +62,7 @@ function pendulum(px: number, py: number, radii: readonly number[], amp: number,
   });
 }
 
-/** 43 — six cellars in a ring; watchmen walk the rounds and a barrel narrows every double doorway. */
+/** Six cellars in a ring; watchmen walk the rounds and a barrel narrows every double doorway. */
 const cellars = fromMap({
   id: 'd-cellars',
   name: 'Cellars',
@@ -107,7 +108,7 @@ const cellars = fromMap({
   ],
 });
 
-/** 44 — a hedge maze of thorns (static orbs); thorns narrow the gaps and wasps fly over it all. */
+/** A hedge maze of thorns (static orbs); thorns narrow the gaps and wasps fly over it all. */
 const bramble = fromMap({
   id: 'd-bramble',
   name: 'Bramble',
@@ -146,7 +147,7 @@ const bramble = fromMap({
   ],
 });
 
-/** 45 — a corridor maze where every passage has a gate sliding in and out of a wall slot. */
+/** A corridor maze where every passage has a gate sliding in and out of a wall slot. */
 const portcullis = fromMap({
   id: 'd-portcullis',
   name: 'Portcullis',
@@ -186,7 +187,7 @@ const portcullis = fromMap({
   ],
 });
 
-/** 46 — nine pens of diagonal bouncers joined by checkpoint airlocks, each airlock guarded by a post. */
+/** Nine pens of diagonal bouncers joined by checkpoint airlocks, each airlock guarded by a post. */
 const menagerie = fromMap({
   id: 'd-menagerie',
   name: 'Menagerie',
@@ -225,7 +226,7 @@ const menagerie = fromMap({
   ]),
 });
 
-/** The minotaurs' beat in the wide inner hall of level 47: 40 px off the outer wall. */
+/** The minotaurs' beat in the wide inner hall of Minotaur: 40 px off the outer wall. */
 const innerHall: readonly Point[] = [
   [232, 232],
   [728, 232],
@@ -233,7 +234,7 @@ const innerHall: readonly Point[] = [
   [232, 488],
 ];
 
-/** 47 — a ring-and-spoke labyrinth: hunters circle the outer hall and pace the wide inner hall. */
+/** A ring-and-spoke labyrinth: hunters circle the outer hall and pace the wide inner hall. */
 const minotaur = fromMap({
   id: 'd-minotaur',
   name: 'Minotaur',
@@ -263,7 +264,7 @@ const minotaur = fromMap({
   ],
 });
 
-/** 48 — three galleries of swinging pendulums, a shortcut, and coins tucked into wall notches. */
+/** Three galleries of swinging pendulums, a shortcut, and coins tucked into wall notches. */
 const pendulums = (() => {
   const rod = [36, 72, 108];
   const amp = 0.95;
@@ -401,7 +402,7 @@ const catacombs = (() => {
   });
 })();
 
-/** 51 — six vaults off a central hall, each locked a different way; bank at the middle. */
+/** Six vaults off a central hall, each locked a different way; bank at the middle. */
 const vaults = fromMap({
   id: 'd-vaults',
   name: 'Vaults',
@@ -451,7 +452,7 @@ const vaults = fromMap({
   ],
 });
 
-/** 52 — the finale: three concentric ring halls, each with its own current; ride them to the centre. */
+/** Three concentric ring halls, each with its own current; ride them to the centre. */
 const innermost = fromMap({
   id: 'd-innermost',
   name: 'Innermost',
@@ -483,9 +484,4 @@ const innermost = fromMap({
 
 
 
-export const PACK_D: Chapter = {
-  id: 'pack-d',
-  name: 'Labyrinth',
-  blurb: 'Branching corridors, dead ends and guarded doorways. Plan your route.',
-  levels: [cellars, bramble, portcullis, menagerie, minotaur, pendulums, lattice, catacombs, vaults, innermost] satisfies LevelDef[],
-};
+export const PACK_D: readonly LevelDef[] = [cellars, bramble, portcullis, menagerie, minotaur, pendulums, lattice, catacombs, vaults, innermost];

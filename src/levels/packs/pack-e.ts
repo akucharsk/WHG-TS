@@ -1,9 +1,9 @@
 /**
- * Chapter E — "Overdrive", the final chapter (levels 53–62). Every mechanic from the earlier
- * chapters, run faster and stacked into multi-section gauntlets with several checkpoints.
- * Each level is proven beatable by the solver in tests/levels.test.ts.
+ * Pack E, "Overdrive": every mechanic from the earlier packs, run faster and stacked into
+ * multi-section gauntlets with several checkpoints. Each level is proven beatable by the solver
+ * in tests/levels.test.ts. Where each level sits in the game is decided in ../index.ts.
  */
-import type { Chapter, EnemyDef, LevelDef, Point } from '../../game/types';
+import type { EnemyDef, LevelDef, Point } from '../../game/types';
 import { at, carousel, fromMap, patrol, ring, spoke, t } from '../helpers';
 
 /** A vertical bouncer that starts at the centre of tile (col, row). */
@@ -550,11 +550,4 @@ const overdrive = fromMap({
   ],
 });
 
-const LEVELS: LevelDef[] = [ignition, redline, camshaft, ricochet, wheelspin, gearbox, kickdown, pitLane, dynamo, overdrive];
-
-export const PACK_E: Chapter = {
-  id: 'pack-e',
-  name: 'Overdrive',
-  blurb: 'The final stretch: every mechanic at once, faster and tighter than ever.',
-  levels: LEVELS,
-};
+export const PACK_E: readonly LevelDef[] = [ignition, redline, camshaft, ricochet, wheelspin, gearbox, kickdown, pitLane, dynamo, overdrive];

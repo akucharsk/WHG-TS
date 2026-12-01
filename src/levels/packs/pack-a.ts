@@ -1,11 +1,11 @@
 /**
- * Chapter A — "Traffic" (levels 13–22): everything here is built from bouncing orbs. Toll gates,
- * rolling roadblocks, lift shafts, parked cars, swerving drivers, one-way streams, trains,
- * pulsing junctions and sweeping crowds, ramping from easy-medium to medium.
+ * Pack A, "Traffic": everything here is built from bouncing orbs. Toll gates, rolling
+ * roadblocks, lift shafts, parked cars, swerving drivers, one-way streams, trains, pulsing
+ * junctions and sweeping crowds. Where each level sits in the game is decided in ../index.ts.
  *
  * Every level is checked by the solver in tests/levels.test.ts (beatable with orbs grown by 2 px).
  */
-import type { Chapter, EnemyDef, LevelDef } from '../../game/types';
+import type { EnemyDef, LevelDef } from '../../game/types';
 import { at, bouncer, fromMap, t } from '../helpers';
 
 /** Horizontal bouncer: `dir` 1 = right, -1 = left. */
@@ -27,7 +27,7 @@ function platoon(top: number, col: number, gap: 0 | 1 | 2, dir: 1 | -1, speed: n
   return ys.map((y): EnemyDef => ({ kind: 'bounce', x: at(col, 0)[0], y: top + y, dx: dir, dy: 0, speed }));
 }
 
-/** 13 — four toll barriers; every booth has its own gate orb shuttling across it. */
+/** Four toll barriers; every booth has its own gate orb shuttling across it. */
 const tollPlaza = fromMap({
   id: 'a-toll-plaza',
   name: 'Toll Plaza',
@@ -82,7 +82,7 @@ const tollPlaza = fromMap({
   ],
 });
 
-/** 14 — a dual carriageway of rolling roadblocks: out along the top, back along the bottom. */
+/** A dual carriageway of rolling roadblocks: out along the top, back along the bottom. */
 const overtake = fromMap({
   id: 'a-overtake',
   name: 'Overtake',
@@ -158,7 +158,7 @@ const equalizer = (() => {
   });
 })();
 
-/** 16 — parked cars (static orbs) fill the bays; a few gaps line up to let you cut between aisles. */
+/** Parked cars (static orbs) fill the bays; a few gaps line up to let you cut between aisles. */
 const carPark = fromMap({
   id: 'a-car-park',
   name: 'Car Park',
@@ -197,7 +197,7 @@ const carPark = fromMap({
   ],
 });
 
-/** 17 — a two-lane switchback where every driver swerves from lane to lane. */
+/** A two-lane switchback where every driver swerves from lane to lane. */
 const weave = fromMap({
   id: 'a-weave',
   name: 'Weave',
@@ -247,7 +247,7 @@ function stream(axis: 'row' | 'col', lane: number, from: number, to: number, cou
   });
 }
 
-/** 18 — a busy junction seen from the pavement: cross each road from kerb to kerb. */
+/** A busy junction seen from the pavement: cross each road from kerb to kerb. */
 const crossroads = fromMap({
   id: 'a-crossroads',
   name: 'Crossroads',
@@ -293,7 +293,7 @@ function train(row: number, col: number, cars: number, dir: 1 | -1, speed: numbe
   return Array.from({ length: cars }, (_, i): EnemyDef => ({ kind: 'bounce', x: x - dir * i * gap, y, dx: dir, dy: 0, speed }));
 }
 
-/** 19 — a footpath zigzags up through a rail yard, crossing each track at one level crossing. */
+/** A footpath zigzags up through a rail yard, crossing each track at one level crossing. */
 const levelCrossing = fromMap({
   id: 'a-level-crossing',
   name: 'Level Crossing',
@@ -343,7 +343,7 @@ function burst(col: number, row: number, speed: number, delay = 0): EnemyDef[] {
   return dirs.map(([dx, dy]) => ({ kind: 'bounce', x: cx + dx * speed * delay, y: cy + dy * speed * delay, dx, dy, speed }));
 }
 
-/** 20 — four square rooms, each pulsing at its own rate, linked by one-tile checkpoint doors. */
+/** Four square rooms, each pulsing at its own rate, linked by one-tile checkpoint doors. */
 const pulse = fromMap({
   id: 'a-pulse',
   name: 'Pulse',
@@ -384,7 +384,7 @@ function crowd(axis: 'row' | 'col', pos: number, along: number[], dir: 1 | -1, s
   });
 }
 
-/** 21 — a scramble crossing: four crowds sweep the plaza, two across and two down. */
+/** A scramble crossing: four crowds sweep the plaza, two across and two down. */
 const scramble = fromMap({
   id: 'a-scramble',
   name: 'Scramble',
@@ -422,7 +422,7 @@ const scramble = fromMap({
   ],
 });
 
-/** 22 — the commute: out and back along a motorway, a boulevard of swervers and bollards, then a street of pistons. */
+/** The commute: out and back along a motorway, a boulevard of swervers and bollards, then a street of pistons. */
 const rushHour = fromMap({
   id: 'a-rush-hour',
   name: 'Rush Hour',
@@ -466,9 +466,4 @@ const rushHour = fromMap({
   ],
 });
 
-export const PACK_A: Chapter = {
-  id: 'pack-a',
-  name: 'Traffic',
-  blurb: 'Lanes, booths and junctions full of bouncing orbs. Read the flow and slip through the gaps.',
-  levels: [tollPlaza, overtake, equalizer, carPark, weave, crossroads, levelCrossing, pulse, scramble, rushHour] satisfies LevelDef[],
-};
+export const PACK_A: readonly LevelDef[] = [tollPlaza, overtake, equalizer, carPark, weave, crossroads, levelCrossing, pulse, scramble, rushHour];
