@@ -15,7 +15,7 @@ The repository is called `WHG-TS` because it's the TypeScript version of [WHG](h
 ## What's new compared to the pygame version
 
 - **Runs in any browser.** Canvas rendering scaled to the window with crisp HiDPI output. Works with a keyboard, a gamepad, or a touch screen (drag anywhere to steer).
-- **52 levels in 6 chapters.** The 5 original levels are ported formula by formula from `levels.py`; the rest are new and grouped into themed chapters:
+- **62 levels in 7 chapters.** The 5 original levels are ported formula by formula from `levels.py`; the rest are new and grouped into themed chapters:
 
   | # | Chapter | Levels | What it's about |
   | --- | --- | --- | --- |
@@ -25,6 +25,7 @@ The repository is called `WHG-TS` because it's the TypeScript version of [WHG](h
   | 4 | Orbits | 23–32 | Everything turns: revolving doors, birdcages, moons, clockwork and an orrery. |
   | 5 | On Rails | 33–42 | Every orb rides a fixed track: lifts, shuttles in sidings, trains, figure-eights and sliding walls. Learn the timetable. |
   | 6 | Labyrinth | 43–52 | Branching corridors, dead ends and guarded doorways: hedge mazes, portcullises, pendulums, catacombs and a ring-hall finale. Plan your route. |
+  | 7 | Overdrive | 53–62 | The final stretch, with every mechanic at once and faster than ever: pistons, gauges, cams, gearboxes, revolving doors, a pit lane and a two-ring finale. |
 - **Every level is proven beatable.** A brute-force solver in the test suite simulates every reachable position frame by frame and checks there's a death-free route through all coins to the finish. New levels must pass with every orb 2 px bigger than it really is, so there's always some slack.
 - **Steady physics.** The simulation runs at a fixed 60 Hz like the original `clock.tick(60)` and is interpolated for rendering, so it plays the same on 60, 120 or 144 Hz displays.
 - **Fairer collisions.** Orbs use round hitboxes instead of squares. The player slides flush against walls, and floors are any union of rectangles, so the player is no longer required to fit inside a single one.
