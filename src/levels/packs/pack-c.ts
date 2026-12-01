@@ -1,8 +1,9 @@
 /**
- * Chapter "On Rails": every moving orb follows a fixed track (`path` enemies).
- * Levels 33–42; checked by the solver in tests/levels.test.ts like every other new level.
+ * Pack C, "On Rails": every moving orb follows a fixed track (`path` enemies). Lifts, shuttles in
+ * sidings, trains, figure-eights and sliding walls. Where each level sits in the game is decided
+ * in ../index.ts.
  */
-import type { Chapter, EnemyDef, LevelDef, Point } from '../../game/types';
+import type { EnemyDef, LevelDef, Point } from '../../game/types';
 import { at, fromMap, t } from '../helpers';
 
 /** Length of a polyline, closed when `loop`. */
@@ -462,7 +463,7 @@ const railYard = fromMap({
   ],
 });
 
-const LEVELS: readonly LevelDef[] = [
+export const PACK_C: readonly LevelDef[] = [
   paternoster,
   sidings,
   platforms,
@@ -474,10 +475,3 @@ const LEVELS: readonly LevelDef[] = [
   slidingDoors,
   railYard,
 ];
-
-export const PACK_C: Chapter = {
-  id: 'pack-c',
-  name: 'On Rails',
-  blurb: 'Every orb rides a fixed track: belts, shuttles, trains and figure-eights. Learn the timetable.',
-  levels: LEVELS,
-};

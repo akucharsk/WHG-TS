@@ -1,6 +1,6 @@
 import { Sfx } from './engine/audio';
 import { InputState } from './engine/input';
-import { loadSave, writeSave, type SaveData, type Settings } from './engine/storage';
+import { loadSave, reconcileUnlocked, writeSave, type SaveData, type Settings } from './engine/storage';
 import { CHEAT_HELP, parseCheat } from './game/cheats';
 import { HEIGHT, MAX_SPEED_MUL, SPEED_UP, STEP_MS, WIDTH } from './game/constants';
 import { Renderer } from './game/renderer';
@@ -82,6 +82,7 @@ export class App {
   private hudKey = '';
 
   start(): void {
+    reconcileUnlocked(this.save, LEVELS.map((l) => l.id));
     const params = new URLSearchParams(location.search);
     // `?theme=<id>` switches to a built-in theme (or one of your own) and remembers it.
     const themeParam = params.get('theme');
